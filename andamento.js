@@ -882,7 +882,7 @@ function desenharSugestaoFases() {
                     <input value="${esc(p.nome)}" maxlength="120" oninput="_sugFases.fases[${i}].pacotes[${j}].nome=this.value" style="font-size:13px">
                     <input type="number" step="0.01" min="0" value="${Number(p.valor).toFixed(2)}"
                         title="Valor do pacote, sem IVA. Quando o assistente parte uma linha do orçamento em etapas, este número é uma estimativa dele: corrige-o aqui."
-                        oninput="_sugFases.fases[${i}].pacotes[${j}].valor=Number(this.value)||0"
+                        oninput="_sugFases.fases[${i}].pacotes[${j}].valor=Math.max(0,Number(this.value)||0)"
                         onchange="desenharSugestaoFases()" style="font-size:12px;width:90px;text-align:right">
                     <input value="${esc(p.criterio_fim)}" maxlength="200" placeholder="Terminado quando…" oninput="_sugFases.fases[${i}].pacotes[${j}].criterio_fim=this.value" style="font-size:12px;opacity:.85">
                     <select style="font-size:12px;width:auto;max-width:170px" title="Mudar de fase" onchange="moverPacoteSugerido(${i},${j},Number(this.value))">${opcoesFase(i)}</select>
