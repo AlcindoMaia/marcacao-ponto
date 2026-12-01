@@ -7685,11 +7685,16 @@ async function criarServicosDoPainel(orcId) {
 // A conta completa, com as faturas de ordenados e as horas trocadas entre
 // obras, é a do Resumo (custosDasObras). Aqui estão as horas marcadas nesta
 // obra, que é o que falta a este ecrã.
+// shortcut: horas marcadas nesta obra mas ligadas a um serviço de outra contam
+// aqui e também na outra, no Resumo; juntar as duas contas no dia em que este
+// ecrã passar a ser o oficial do custo da obra.
 async function cartaoMaoDeObra(obraId) {
     const { data, error } = await lerTudo(() => SB.from("registos_admin")
         .select("horas, data, funcionarios(nome, valor_dia, salario_mensal)")
         .eq("obra_id", obraId).eq("tipo", "presenca").order("data").order("id"));
-    if (error) { console.error(error); return ""; }
+    // Falhar calado seria pior: o ecrã ficava com o material todo e sem a mão
+    // de obra, e a obra parecia custar menos do que custa
+    if (error) { console.error(error); return `<div class="card" style="margin-bottom:10px;padding:10px 14px;font-size:12px;color:#e0b486">⚠️ Não foi possível ler as horas desta obra: a mão de obra não entra nos números em baixo.</div>`; }
     const regs = data || [];
     if (!regs.length) return "";
     const dPt = d => d ? d.split("-").reverse().join("/") : "";
@@ -7734,14 +7739,19 @@ function linhasDeRecibos(m, parciais) {
 async function carregarPainelFinanceiro() {
     const el = document.getElementById("painelTab-financeiro");
     el.innerHTML = `<div style="padding:24px;text-align:center;opacity:.5">A carregar...</div>`;
+    // A obra fixa-se aqui: são três leituras seguidas e pelo meio o
+    // utilizador pode trocar de obra, ficando o ecrã com as faturas de uma e
+    // a mão de obra da outra
+    const obraId = _painelObraActual.id;
     const { data } = await SB.from("movimentos_financeiros")
         .select("id, data_documento, tipo, referencia, valor_total, estado_pagamento, observacoes, fornecedores(nome), categorias_financeiras(nome)")
-        .eq("obra_id", _painelObraActual.id).eq("ativo", true)
+        .eq("obra_id", obraId).eq("ativo", true)
         .order("data_documento", { ascending: false });
     // Também as faturas já pagas: uma fatura paga em duas fases tem dois
     // recibos, e é aqui que se vê quando é que o dinheiro entrou mesmo.
     const parciais = await lerPagamentosParciais((data || []).map(m => m.id));
-    const maoDeObra = await cartaoMaoDeObra(_painelObraActual.id);
+    const maoDeObra = await cartaoMaoDeObra(obraId);
+    if (_painelObraActual.id !== obraId) return;
     // Registar um pagamento sem ir ao Fluxo de caixa: o movimento abre já com esta obra
     const barra = `<div class="painel-fin-barra"><button class="btn-icone painel-fin-novo" onclick="novoMovimentoDaObra()"
         title="Registar um pagamento ou recebimento desta obra">＋ Registar pagamento</button>
