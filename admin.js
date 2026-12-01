@@ -5228,7 +5228,7 @@ const LISTAS_RAPIDAS = {
     // ---- Da equipa: problemas em aberto e publicações por ver ----
     async equipa() {
         const { data, error } = await SB.from("obra_publicacoes")
-            .select("id, texto, problema, urgente, estado, created_at, obra_id, obras(nome), funcionarios(nome), obra_documentos(id, caminho)")
+            .select("id, texto, problema, urgente, estado, resolucao, created_at, obra_id, obras(nome), funcionarios(nome), obra_documentos(id, caminho)")
             .or("estado.eq.aberto,and(problema.eq.false,visto_em.is.null)")
             .order("urgente", { ascending: false }).order("created_at");
         if (error) throw error;
@@ -5256,11 +5256,13 @@ const LISTAS_RAPIDAS = {
                 ${p.texto ? `<div style="white-space:pre-wrap;margin:6px 0;font-size:14px">${esc(p.texto)}</div>` : ""}
                 ${(p.obra_documentos || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">${p.obra_documentos.map(d => urls[d.caminho]
                     ? `<a href="${esc(urls[d.caminho])}" target="_blank" rel="noopener noreferrer"><img src="${esc(urls[d.caminho])}" alt="Foto" style="width:72px;height:72px;object-fit:cover;border-radius:8px"></a>` : "").join("")}</div>` : ""}
-                ${p.estado === "aberto" ? `<textarea id="equipaResol-${i}" rows="2" maxlength="2000" placeholder="O que se fez (opcional, quem publicou vê)" style="width:100%"></textarea>` : ""}
+                ${p.resolucao ? `<div class="lista-resposta">💬 ${esc(p.resolucao)}</div>` : ""}
+                ${p.estado === "aberto" ? `<textarea id="equipaResol-${i}" rows="2" maxlength="2000" placeholder="A tua resposta a quem publicou (vê-a no telemóvel)" style="width:100%"></textarea>` : ""}
                 <div class="lista-accoes" style="justify-content:flex-end;margin-top:6px;flex-wrap:wrap;gap:6px">
-                    <button type="button" class="btn-secondary" onclick="abrirObraDaEquipa('${esc(p.obra_id)}')">Ver na obra</button>
+                    <button type="button" class="btn-secondary" onclick="abrirObraDaEquipa('${esc(p.obra_id)}', '${esc(p.id)}')">Ver na obra</button>
                     ${p.estado === "aberto"
-                        ? `<button type="button" class="btn-primary" onclick="listaEquipaResolver(${i}, this)">✓ Resolvido</button>`
+                        ? `<button type="button" class="btn-secondary" onclick="listaEquipaResponder(${i}, this)" title="Manda a resposta sem fechar o problema">💬 Enviar resposta</button>
+                           <button type="button" class="btn-primary" onclick="listaEquipaResolver(${i}, this)">✓ Resolvido</button>`
                         : `<button type="button" class="btn-primary" onclick="listaEquipaVisto(${i}, this)">✓ Visto</button>`}
                 </div>
             </div>`).join(""));
@@ -5503,24 +5505,49 @@ async function listaPorObra(movId, sel) {
     listaMudou();
 }
 
-// "Ver na obra": abre o painel da obra nos Documentos, onde as fotos estão
-// e onde se escolhe se o cliente as vê
-async function abrirObraDaEquipa(obraId) {
+// "Ver na obra": abre o Andamento da obra no cartão "Da equipa", onde a
+// publicação fica com a foto, a resposta e o histórico
+async function abrirObraDaEquipa(obraId, pubId) {
     const { data: obra, error } = await SB.from("obras").select("*").eq("id", obraId).maybeSingle();
     if (error || !obra) { console.error(error); alert("Não foi possível abrir a obra."); return; }
     fecharListaRapida();
-    abrirPainelObra(obra, "documentos");
+    _pubDestacada = pubId || null;
+    abrirPainelObra(obra, "andamento");
+}
+
+// A resposta a quem publicou vai no mesmo campo da resolução: é o que ele vê
+// no telemóvel. Sem texto novo mantém-se a resposta anterior, para resolver
+// um problema já respondido não a apagar.
+async function publicacaoResponder(id, texto, resolver) {
+    const agora = new Date().toISOString();
+    const dados = { visto_em: agora };
+    if (texto) dados.resolucao = texto;
+    if (resolver) { dados.estado = "resolvido"; dados.resolvido_em = agora; }
+    const { error } = await SB.from("obra_publicacoes").update(dados).eq("id", id);
+    if (error) throw error;
+}
+
+// Enviar a resposta sem fechar o problema: quem publicou lê-a no telemóvel e
+// o problema fica em aberto até estar mesmo resolvido
+async function listaEquipaResponder(i, btn) {
+    const p = _vgListas.equipa?.[i];
+    const txt = document.getElementById("equipaResol-" + i)?.value.trim();
+    if (!p) return;
+    if (!txt) { alert("Escreve a resposta."); return; }
+    btn.disabled = true;
+    try { await publicacaoResponder(p.id, txt, false); }
+    catch (e) { console.error(e); alert("Não foi possível enviar a resposta."); btn.disabled = false; return; }
+    p.resolucao = txt;
+    btn.outerHTML = `<span class="lista-feito">Resposta enviada ✓</span>`;
 }
 
 async function listaEquipaResolver(i, btn) {
     const p = _vgListas.equipa?.[i];
     if (!p) return;
     btn.disabled = true;
-    const resolucao = document.getElementById("equipaResol-" + i)?.value.trim() || null;
-    const agora = new Date().toISOString();
-    const { error } = await SB.from("obra_publicacoes")
-        .update({ estado: "resolvido", resolucao, resolvido_em: agora, visto_em: agora }).eq("id", p.id);
-    if (error) { console.error(error); alert("Não foi possível gravar."); btn.disabled = false; return; }
+    const resolucao = document.getElementById("equipaResol-" + i)?.value.trim();
+    try { await publicacaoResponder(p.id, resolucao, true); }
+    catch (e) { console.error(e); alert("Não foi possível gravar."); btn.disabled = false; return; }
     const linha = btn.closest(".lista-linha");
     linha.classList.add("feita");
     linha.querySelector(".lista-accoes").innerHTML = `<span class="lista-feito">Resolvido ✓</span>`;

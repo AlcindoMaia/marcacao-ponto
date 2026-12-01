@@ -1478,6 +1478,10 @@ body:has(#modalPainelObra[style*="display: flex"], #modalPainelObra[style*="disp
 #modalLista .lista-txt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #modalLista .lista-det { font-size: 12px; opacity: .7; margin-top: 2px; }
 #modalLista .lista-atraso { color: #e09486; font-weight: 600; margin-left: 4px; white-space: nowrap; }
+#modalLista .lista-resposta {
+    margin: 6px 0; padding: 6px 8px; border-radius: 6px; font-size: 13px;
+    white-space: pre-wrap; background: rgba(181, 136, 99, .12);
+}
 #modalLista .lista-valor { white-space: nowrap; font-size: 14px; }
 #modalLista .lista-sobe { color: #e09486; }
 #modalLista .lista-accoes { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
