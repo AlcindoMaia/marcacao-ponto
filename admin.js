@@ -7677,6 +7677,20 @@ async function criarServicosDoPainel(orcId) {
     } else abrirPainelObra(_painelObraActual, "resumo");
 }
 
+// Os recibos de uma fatura, debaixo dela. O valor da linha de cima é o da
+// fatura; estes são o dinheiro que entrou (ou saiu) e as datas em que o fez,
+// que podem não ser a data da fatura. Sem sinal, para não parecer que somam
+// ao total.
+function linhasDeRecibos(m, parciais) {
+    const recibos = parciais?.[m.id] || [];
+    if (!recibos.length) return "";
+    const ent = m.tipo === "entrada";
+    return recibos.map(p => `<div style="padding:3px 14px 3px 30px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:.7">
+        <span>↳ ${ent ? "Recebido" : "Pago"} ${esc((p.data || "").split("-").reverse().join("/"))} · ${esc(p.recibo || "recibo sem número")}</span>
+        <span style="font-weight:600;color:${ent ? "#8fbfa0" : "#e09486"}">${Number(p.valor || 0).toFixed(2)} €</span>
+    </div>`).join("");
+}
+
 async function carregarPainelFinanceiro() {
     const el = document.getElementById("painelTab-financeiro");
     el.innerHTML = `<div style="padding:24px;text-align:center;opacity:.5">A carregar...</div>`;
@@ -7684,7 +7698,9 @@ async function carregarPainelFinanceiro() {
         .select("id, data_documento, tipo, referencia, valor_total, estado_pagamento, observacoes, fornecedores(nome), categorias_financeiras(nome)")
         .eq("obra_id", _painelObraActual.id).eq("ativo", true)
         .order("data_documento", { ascending: false });
-    const parciais = await lerPagamentosParciais((data || []).filter(m => m.estado_pagamento !== "pago").map(m => m.id));
+    // Também as faturas já pagas: uma fatura paga em duas fases tem dois
+    // recibos, e é aqui que se vê quando é que o dinheiro entrou mesmo.
+    const parciais = await lerPagamentosParciais((data || []).map(m => m.id));
     // Registar um pagamento sem ir ao Fluxo de caixa: o movimento abre já com esta obra
     const barra = `<div class="painel-fin-barra"><button class="btn-icone painel-fin-novo" onclick="novoMovimentoDaObra()"
         title="Registar um pagamento ou recebimento desta obra">＋ Registar pagamento</button>
@@ -7724,7 +7740,7 @@ async function carregarPainelFinanceiro() {
                         ${estadoPagamentoCurto(m, parciais)}</div>
                     ${m.tipo === "entrada" ? `<button class="btn-icone" title="Gerar declaração de valores" onclick="abrirDeclaracaoValores('${m.id}')">📄</button>` : ""}
                 </div>
-            </div>`).join("")}
+            </div>` + linhasDeRecibos(m, parciais)).join("")}
         </div>`).join("");
 }
 
