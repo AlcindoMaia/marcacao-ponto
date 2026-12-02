@@ -553,21 +553,44 @@ async function carregarMinhasPublicacoes() {
   const obraId = obraDoCorte();
   if (!obraId) { caixa.style.display = "none"; return; }
   const { data, error } = await SB.rpc("publicacoes_minhas", { p_device: getDeviceId(), p_obra_id: obraId });
-  if (error || !data?.length) { caixa.style.display = "none"; return; }
+  if (error || !data?.length) { caixa.style.display = "none"; pubAvisoResposta([], false); return; }
   caixa.style.display = "";
   caixa.innerHTML = `<div class="corte-zona" style="margin-top:4px">As tuas últimas</div>` + data.map(p => {
     const quando = fmtDia(p.created_at) + " " + fmtHora(p.created_at);
     const estado = !p.problema ? ""
-      : p.estado === "resolvido" ? ` · <span class="pub-resolvido">resolvido ✓</span>${p.resolucao ? ` (${esc(p.resolucao)})` : ""}`
+      : p.estado === "resolvido" ? ` · <span class="pub-resolvido">resolvido ✓</span>`
       : ` · <span class="pub-aberto">${p.urgente ? "urgente, " : ""}em aberto</span>`;
     const fotos = p.fotos ? ` · ${p.fotos} foto${p.fotos === 1 ? "" : "s"}` : "";
-    return `<div class="pub-minha">${p.problema ? "⚠️ " : ""}<b>${esc(p.texto || "Fotos")}</b><br>${esc(quando)}${fotos}${estado}</div>`;
+    // A resposta do escritório chega aqui, esteja o problema resolvido ou não
+    const resposta = p.resolucao ? `<div class="pub-resposta">💬 ${esc(p.resolucao)}</div>` : "";
+    return `<div class="pub-minha">${p.problema ? "⚠️ " : ""}<b>${esc(p.texto || "Fotos")}</b><br>${esc(quando)}${fotos}${estado}${resposta}</div>`;
   }).join("");
+  pubAvisoResposta(data, document.getElementById("pubPainel").style.display !== "none");
+}
+
+// O aviso de resposta nova tem de aparecer com o painel fechado: senão a
+// resposta só se vê por acaso, a quem o abrir. O telemóvel guarda as que já
+// mostrou abertas, para a mesma resposta não ficar "nova" para sempre.
+function pubAvisoResposta(pubs, painelAberto) {
+    const el = document.getElementById("pubEstado");
+    if (!el) return;
+    let lidas = {};
+    try { lidas = JSON.parse(localStorage.getItem("pubRespostasLidas") || "{}"); } catch { lidas = {}; }
+    const novas = pubs.filter(p => p.resolucao && lidas[p.id] !== p.resolucao);
+    if (painelAberto && novas.length) {
+        novas.forEach(p => { lidas[p.id] = p.resolucao; });
+        try { localStorage.setItem("pubRespostasLidas", JSON.stringify(lidas)); } catch { /* telemóvel sem espaço */ }
+    }
+    const mostrar = !painelAberto && novas.length;
+    el.textContent = mostrar
+        ? `💬 ${novas.length} resposta${novas.length === 1 ? "" : "s"} do escritório`
+        : "fotos, nota ou problema";
+    el.style.color = mostrar ? "#d0a47f" : "";
 }
 
 function pubPreparar() {
   document.getElementById("pubSection").style.display = obraDoCorte() ? "" : "none";
-  if (document.getElementById("pubPainel").style.display !== "none") carregarMinhasPublicacoes();
+  carregarMinhasPublicacoes();   // com o painel fechado, só para o aviso de resposta
 }
 
 function pubAbrir() {

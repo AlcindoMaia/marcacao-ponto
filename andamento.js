@@ -79,7 +79,7 @@ async function carregarPainelAndamento() {
     const desde = new Date(Date.now() - DIAS_DIARIO * 86400000).toISOString().slice(0, 10);
     const hoje  = new Date().toISOString().slice(0, 10);
     const servicosDaObra = campos => SB.from("obra_servicos").select(campos).eq("obra_id", obraId).order("ordem").order("created_at");
-    const [fasesRes, autosRes, servRes0, diarioRes, regRes, tarRes, fotRes, contasRes, orcsRes] = await Promise.all([
+    const [fasesRes, autosRes, servRes0, diarioRes, regRes, tarRes, fotRes, contasRes, orcsRes, pubsRes] = await Promise.all([
         SB.from("obra_fases").select("*").eq("obra_id", obraId).order("ordem").order("created_at"),
         SB.from("autos_medicao").select("*, auto_linhas(obra_servico_id, percentagem, valor)").eq("obra_id", obraId).order("numero"),
         servicosDaObra("id, nome, valor_orcamento, ordem, percentagem, concluido, fase_id"),
@@ -92,6 +92,9 @@ async function carregarPainelAndamento() {
             .eq("obra_id", obraId).eq("tipo", "foto").gte("created_at", desde),
         SB.from("obras").select("mostrar_contas_cliente").eq("id", obraId).maybeSingle(),
         SB.from("orcamentos").select("id, numero").eq("obra_id", obraId).eq("estado", "aceite").order("data"),
+        SB.from("obra_publicacoes")
+            .select("id, texto, problema, urgente, estado, resolucao, created_at, funcionarios(nome), obra_documentos(id, nome_ficheiro, mime)")
+            .eq("obra_id", obraId).order("created_at", { ascending: false }),
     ]);
     // Sem o SQL novo não há fase_id: lê os pacotes sem a ligação às fases
     const servRes = servRes0.error ? await servicosDaObra("id, nome, valor_orcamento, ordem") : servRes0;
@@ -104,7 +107,8 @@ async function carregarPainelAndamento() {
         diario: diarioRes.data || [], registos: regRes.data || [], tarefas: tarRes.data || [], fotos: fotRes.data || [],
         // null = a coluna ainda não existe (SQL por correr): não se mostra a opção
         contasCliente: contasRes.error ? null : !!contasRes.data?.mostrar_contas_cliente,
-        orcsAceites: orcsRes.data || [], comFaseId: !servRes0.error };
+        orcsAceites: orcsRes.data || [], comFaseId: !servRes0.error,
+        pubs: pubsRes.error ? [] : (pubsRes.data || []) };
     // Trabalhos a mais e remates (obra-entrega.js)
     if (typeof carregarEntrega === "function") {
         try { await carregarEntrega(obraId); } catch (e) { console.warn("carregarEntrega", e); }
@@ -118,11 +122,60 @@ function desenharAndamento() {
     if (!el) return;
     el.innerHTML = `
         <div id="andamentoMsg" style="font-size:12px;min-height:16px;margin:4px 0"></div>
+        ${htmlPublicacoesEquipa()}
         <div class="card" style="margin:0 0 14px">${htmlFases()}</div>
         <div class="card" style="margin:0 0 14px">${_autoEmEdicao ? htmlEditorAuto() : htmlAutos()}</div>
         <div class="card" style="margin:0">${htmlDiario()}</div>
         ${typeof htmlCartoesEntrega === "function" ? htmlCartoesEntrega() : ""}`;
     if (_autoEmEdicao) recalcularAuto();
+    if (_pubDestacada) document.getElementById("pub-" + _pubDestacada)?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// ── Da equipa ────────────────────────────────────────────────
+// O que a equipa publicou desta obra: problemas em aberto primeiro. É aqui
+// que o "Ver na obra" dos avisos aterra e onde se responde a quem publicou.
+let _pubDestacada = null;
+
+function htmlPublicacoesEquipa() {
+    const pubs = _andamento.pubs || [];
+    if (!pubs.length) return "";
+    const abertos = pubs.filter(p => p.estado === "aberto").length;
+    const quando = d => new Date(d).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const linha = p => {
+        const aberto = p.estado === "aberto";
+        const fotos = (p.obra_documentos || []).map(d =>
+            `<a href="#" onclick="abrirDocumentoObra('${d.id}');return false" title="${esc(d.nome_ficheiro || "Foto")}" style="font-size:16px;text-decoration:none">${/^video\//i.test(d.mime || "") ? "🎬" : "📷"}</a>`).join(" ");
+        return `<div id="pub-${p.id}" style="padding:8px;border-top:1px solid rgba(255,255,255,.06);font-size:12px${
+            _pubDestacada === p.id ? ";background:rgba(181,136,99,.12);border-radius:8px" : ""}">
+            <div style="font-weight:600;font-size:13px">${p.problema ? (p.urgente ? "🔴 Urgente" : "⚠️ Problema") : "📷 Publicação"} · ${esc(p.funcionarios?.nome || "Equipa")}</div>
+            <div style="opacity:.55">${esc(quando(p.created_at))}${aberto ? " · em aberto" : p.estado === "resolvido" ? " · resolvido ✓" : ""}</div>
+            ${p.texto ? `<div style="white-space:pre-wrap;margin:4px 0;font-size:13px">${esc(p.texto)}</div>` : ""}
+            ${fotos ? `<div style="margin:4px 0">${fotos}</div>` : ""}
+            ${p.resolucao ? `<div style="margin:4px 0;padding:6px 8px;border-radius:6px;background:rgba(181,136,99,.12);white-space:pre-wrap">💬 ${esc(p.resolucao)}</div>` : ""}
+            ${aberto ? `<textarea id="pubResp-${p.id}" rows="2" maxlength="2000" placeholder="${
+                p.resolucao ? "Outra resposta a quem publicou" : "A tua resposta a quem publicou (vê-a no telemóvel)"}"></textarea>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                <button class="btn-secondary" style="padding:4px 12px;font-size:12px" onclick="responderPublicacao('${p.id}', false)" title="Manda a resposta sem fechar o problema">💬 Enviar resposta</button>
+                <button class="btn-primary" style="padding:4px 12px;font-size:12px" onclick="responderPublicacao('${p.id}', true)">✓ Resolvido</button>
+            </div>` : ""}
+        </div>`;
+    };
+    return `<div class="card" style="margin:0 0 14px">
+        <div style="font-family:var(--font-title,sans-serif);font-size:12px;opacity:.6;margin-bottom:6px">Da equipa${
+            abertos ? ` · ${abertos} em aberto` : ""}</div>
+        ${pubs.slice().sort((a, b) => (b.estado === "aberto") - (a.estado === "aberto")).map(linha).join("")}
+    </div>`;
+}
+
+async function responderPublicacao(id, resolver) {
+    const txt = document.getElementById("pubResp-" + id)?.value.trim();
+    if (!resolver && !txt) return msgAndamento("Escreve a resposta.", "err");
+    try { await publicacaoResponder(id, txt, resolver); }
+    catch (e) { return msgAndamento("Não foi possível gravar: " + e.message, "err"); }
+    _pubDestacada = id;
+    if (typeof listaMudou === "function") listaMudou();
+    await carregarPainelAndamento();   // redesenha: a mensagem vai depois
+    msgAndamento(resolver ? "Resolvido. Quem publicou vê a resposta no telemóvel." : "Resposta enviada. Quem publicou vê-a no telemóvel.");
 }
 
 // ── Fases ────────────────────────────────────────────────────
