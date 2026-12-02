@@ -64,7 +64,7 @@ function cotNumInput(v) {
     if (v == null) return null;
     let s = String(v).trim().replace(/\s|€/g, "");
     if (!s) return null;
-    if (s.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+    if (s.includes(",") || /^[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
     const n = Number(s);
     return isNaN(n) ? null : n;
 }

@@ -253,3 +253,13 @@ test("com salário mensal só se diz se o recibo foi lançado (o recibo traz o l
     assert.equal(rhEstadoPagamento(s, 1000, [], true).estado, "recibo_em_falta");
     assert.equal(rhEstadoPagamento(s, 1000, [], false).estado, "recibo_fim_mes");
 });
+
+test("cotNumInput: preço com ponto decimal a começar em 0 não vira milhares", () => {
+    const cot = vm.createContext({});
+    vm.runInContext(funcaoDe("cotacoes.js", "cotNumInput"), cot);
+    assert.equal(cot.cotNumInput("0.125"), 0.125);
+    assert.equal(cot.cotNumInput("0,125"), 0.125);
+    assert.equal(cot.cotNumInput("1.234"), 1234);
+    assert.equal(cot.cotNumInput("1.234,56"), 1234.56);
+    assert.equal(cot.cotNumInput("1234.56"), 1234.56);
+});
