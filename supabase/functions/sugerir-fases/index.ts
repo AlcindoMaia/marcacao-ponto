@@ -53,6 +53,45 @@ function base64(bytes: Uint8Array) {
     return btoa(s);
 }
 
+// Reparte o valor das linhas pelos pacotes que as reclamam, na proporção dos
+// pesos. Uma linha reclamada por um pacote só vai inteira; reclamada por
+// vários — um trabalho de preço global partido nas suas etapas — reparte-se.
+// Devolve o valor de cada pacote, pela mesma ordem, e as linhas que foram
+// partidas, para se avisar que esses valores são uma estimativa.
+// Fica à parte do resto para poder ser testada.
+export function repartirValores(
+    pacotes: { ns: number[]; peso: number }[],
+    valorDaLinha: (n: number) => number,
+): { valores: number[]; partidas: Set<number> } {
+    const pesoDaLinha = new Map<number, number>();
+    for (const p of pacotes) for (const n of p.ns) {
+        pesoDaLinha.set(n, (pesoDaLinha.get(n) || 0) + p.peso);
+    }
+    const partidas = new Set<number>();
+    const parcelas = pacotes.map(p => p.ns.map(n => {
+        const total = pesoDaLinha.get(n)!;
+        if (total > p.peso) partidas.add(n);
+        return arred2(valorDaLinha(n) * p.peso / total);
+    }));
+    // Arredondar perde cêntimos (100 € por três dá 99,99 €). O que sobrar de
+    // cada linha vai para o último pacote que a reclama, para os pacotes
+    // somarem o total do orçamento e não aparecer uma diferença no ecrã.
+    for (const n of pesoDaLinha.keys()) {
+        let ultimo = -1, soma = 0;
+        pacotes.forEach((p, i) => {
+            const k = p.ns.indexOf(n);
+            if (k >= 0) { soma += parcelas[i][k]; ultimo = i; }
+        });
+        const sobra = arred2(valorDaLinha(n) - soma);
+        if (sobra !== 0 && ultimo >= 0) {
+            const k = pacotes[ultimo].ns.indexOf(n);
+            parcelas[ultimo][k] = arred2(parcelas[ultimo][k] + sobra);
+        }
+    }
+    const valores = parcelas.map(ps => arred2(ps.reduce((s, v) => s + v, 0)));
+    return { valores, partidas };
+}
+
 function instrucoes(o: any, fasesExistentes: string[], linhasTexto: string | null) {
     const parteLinhas = linhasTexto
         ? `LINHAS DO ORÇAMENTO (n | descrição | valor sem IVA):
@@ -99,14 +138,13 @@ Devolves SEMPRE este JSON, sem texto à volta:
   ${linhasTexto ? "" : `"linhas": [ [n, "descrição curta", valor|null] ],
   `}"fases": [
     { "nome": string,
-      "pacotes": [ { "nome": string, "criterio_fim": string, "linhas": [number] } ] }
+      "pacotes": [ { "nome": string, "criterio_fim": string, "linhas": [number], "peso": number } ] }
   ],
   "notas": [string]
 }
 
 Regras, e são para cumprir:
-- Cada linha do orçamento entra em UM e um só pacote. Nenhuma fica de fora.
-- "linhas" de cada pacote são os números "n" das linhas.
+- Nenhuma linha fica de fora. "linhas" de cada pacote são os números "n".
 - Uma linha que mistura duas fases (ex.: "desmontagem e remontagem") vai
   para a fase em que o trabalho fica terminado.
 - Não inventes trabalho que não está no orçamento.
@@ -115,7 +153,42 @@ Regras, e são para cumprir:
 - Num orçamento grande junta várias linhas do mesmo trabalho num pacote
   (ex.: um pacote por capítulo e zona), em vez de um pacote por linha.
 - "notas": até 3 frases curtas com o que assumiste ou o que convém o
-  Alcindo confirmar (ex.: a ordem de dois trabalhos).`;
+  Alcindo confirmar (ex.: a ordem de dois trabalhos).
+
+PARTIR UMA LINHA EM ETAPAS
+Há orçamentos de preço global: uma linha só, ou poucas, cada uma com um
+trabalho inteiro lá dentro ("Fornecimento e aplicação de capoto EPS 60mm,
+460 m2"). Um pacote só para isso não serve para nada: o encarregado não
+consegue marcar o avanço e o cliente não vê onde vai a obra.
+
+Nesse caso PARTE a linha nas etapas de execução: um pacote por etapa, todos
+com o mesmo número de linha em "linhas". Vários pacotes podem apontar para
+a mesma linha — é assim que se faz.
+
+As etapas são passos do trabalho QUE JÁ ESTÁ NA LINHA, pela ordem de
+execução. Não acrescentes trabalho que o orçamento não paga (se não fala de
+andaimes, não há pacote de andaimes).
+
+Sequências habituais, para usares só na parte que a linha inclui:
+- ETICS / capoto: preparação do suporte e arranque (perfil de base);
+  colagem das placas de EPS/XPS; fixação mecânica (buchas); camada base
+  com rede de fibra de vidro; primário; acabamento (reboco delgado ou
+  tinta); remates (cantos, peitoris, pingadeiras, vãos).
+- Cobertura: demolição e remoção; isolamento; impermeabilização; telha e
+  rufos; remates.
+- Remodelação interior: demolições; redes; alvenarias e tetos; rebocos e
+  estuques; revestimentos; carpintarias; pinturas; limpeza.
+- Pintura: preparação e reparação do suporte; primário; demãos de
+  acabamento; remates.
+
+"peso": a parte do trabalho dessa linha que o pacote representa, de 1 a
+100. Os pesos dos pacotes que partilham a mesma linha somam 100. É por eles
+que o código reparte o valor da linha — tu NUNCA escreves valores. Num
+pacote que tem a linha toda para si, põe "peso": 100.
+Pensa no peso como quanto do trabalho (mão de obra e material) cada etapa
+leva, não como quanto tempo demora.
+Diz numa nota que a repartição é uma estimativa tua, para o Alcindo a
+confirmar.`;
 }
 
 Deno.serve(async (req) => {
@@ -281,28 +354,51 @@ Deno.serve(async (req) => {
     }
 
     const porN = new Map(linhas.map(l => [l.n, l]));
-    const usadas = new Set<number>();
-    let nPacotes = 0;
 
-    const fases = (Array.isArray(d?.fases) ? d.fases : []).slice(0, MAX_FASES).map((f: any) => {
-        const nome = texto(f?.nome, 120);
-        const existente = (fasesObra || []).find((x: any) => x.nome.trim().toLowerCase() === nome.toLowerCase());
-        const pacotes = (Array.isArray(f?.pacotes) ? f.pacotes : []).map((p: any) => {
+    // Primeira passagem: arrumar fases e pacotes, ainda sem valores. Vários
+    // pacotes PODEM apontar para a mesma linha — é assim que um trabalho de
+    // preço global se parte nas suas etapas. Antes, o segundo pacote de uma
+    // linha ficava sem linhas e era deitado fora em silêncio, e a obra ficava
+    // com um pacote só.
+    let nPacotes = 0;
+    const cruas = (Array.isArray(d?.fases) ? d.fases : []).slice(0, MAX_FASES).map((f: any) => ({
+        nome: texto(f?.nome, 120),
+        pacotes: (Array.isArray(f?.pacotes) ? f.pacotes : []).map((p: any) => {
             if (nPacotes >= MAX_PACOTES) return null;
-            const ns = (Array.isArray(p?.linhas) ? p.linhas : []).map(Number)
-                .filter((n: number) => porN.has(n) && !usadas.has(n));
-            ns.forEach((n: number) => usadas.add(n));
+            const ns = [...new Set((Array.isArray(p?.linhas) ? p.linhas : [])
+                .map(Number).filter((n: number) => porN.has(n)))] as number[];
             if (!ns.length) return null;
             nPacotes++;
+            const peso = Number(p?.peso);
             return {
                 nome: texto(p?.nome, 120) || texto(porN.get(ns[0])!.descricao, 120),
                 criterio_fim: texto(p?.criterio_fim, 200) || null,
-                linhas: ns,
-                valor: arred2(ns.reduce((s: number, n: number) => s + (porN.get(n)!.valor || 0), 0)),
+                ns,
+                // Sem peso, ou com peso disparatado, vale o mesmo que os irmãos
+                peso: Number.isFinite(peso) && peso > 0 ? peso : 1,
             };
-        }).filter(Boolean);
-        return { nome, fase_id: existente?.id || null, pacotes };
-    }).filter((f: any) => f.nome && f.pacotes.length);
+        }).filter(Boolean) as any[],
+    })).filter((f: any) => f.nome && f.pacotes.length);
+
+    // Os valores vêm todos da mesma conta, sobre a lista achatada de pacotes
+    const todos = cruas.flatMap((f: any) => f.pacotes);
+    const { valores, partidas } = repartirValores(todos, n => porN.get(n)!.valor || 0);
+    todos.forEach((p: any, i: number) => (p.valor = valores[i]));
+
+    const fases = cruas.map((f: any) => {
+        const existente = (fasesObra || []).find((x: any) => x.nome.trim().toLowerCase() === f.nome.toLowerCase());
+        return {
+            nome: f.nome,
+            fase_id: existente?.id || null,
+            pacotes: f.pacotes.map((p: any) => ({
+                nome: p.nome, criterio_fim: p.criterio_fim, linhas: p.ns, valor: p.valor,
+            })),
+        };
+    });
+    if (partidas.size) {
+        avisos.push(`${partidas.size} linha(s) do orçamento foram partidas por vários pacotes. O valor de cada pacote é uma estimativa do assistente: confirma-os antes de aceitar.`);
+    }
+    const usadas = new Set<number>(todos.flatMap((p: any) => p.ns));
 
     // Linhas que a IA deixou de fora: não se perdem, vão para um pacote à parte
     const faltam = linhas.filter(l => !usadas.has(l.n));

@@ -858,6 +858,10 @@ function desenharSugestaoFases() {
     const s = _sugFases;
     if (!s) return;
     const descLinha = n => s.linhas.find(l => l.n === n)?.descricao || "";
+    // Uma linha de preço global parte-se por vários pacotes: diz-se "parte de"
+    // onde a descrição se repete, para o valor não parecer o da linha toda
+    const quantosPacotes = n => s.fases.reduce((t, f) => t + f.pacotes.filter(p => p.linhas.includes(n)).length, 0);
+    const textoLinha = n => { const d = descLinha(n); return d ? (quantosPacotes(n) > 1 ? "parte de " : "") + esc(d) : ""; };
     const somaPac = s.fases.reduce((t, f) => t + f.pacotes.reduce((u, p) => u + p.valor, 0), 0);
     const total = s.orcamento?.total_sem_iva;
     const opcoesFase = sel => s.fases.map((f, k) => `<option value="${k}"${k === sel ? " selected" : ""}>${k + 1}. ${esc(f.nome)}</option>`).join("");
@@ -876,10 +880,13 @@ function desenharSugestaoFases() {
             <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-left:16px">
                 ${f.pacotes.map((p, j) => `<div style="display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center">
                     <input value="${esc(p.nome)}" maxlength="120" oninput="_sugFases.fases[${i}].pacotes[${j}].nome=this.value" style="font-size:13px">
-                    <span style="font-size:12px;white-space:nowrap">${eurAnd(p.valor)}</span>
+                    <input type="number" step="0.01" min="0" value="${Number(p.valor).toFixed(2)}"
+                        title="Valor do pacote, sem IVA. Quando o assistente parte uma linha do orçamento em etapas, este número é uma estimativa dele: corrige-o aqui."
+                        oninput="_sugFases.fases[${i}].pacotes[${j}].valor=Math.max(0,Number(this.value)||0)"
+                        onchange="desenharSugestaoFases()" style="font-size:12px;width:90px;text-align:right">
                     <input value="${esc(p.criterio_fim)}" maxlength="200" placeholder="Terminado quando…" oninput="_sugFases.fases[${i}].pacotes[${j}].criterio_fim=this.value" style="font-size:12px;opacity:.85">
                     <select style="font-size:12px;width:auto;max-width:170px" title="Mudar de fase" onchange="moverPacoteSugerido(${i},${j},Number(this.value))">${opcoesFase(i)}</select>
-                    <div style="grid-column:1/-1;font-size:11px;opacity:.45">${p.linhas.map(n => esc(descLinha(n))).filter(Boolean).join(" · ")}</div>
+                    <div style="grid-column:1/-1;font-size:11px;opacity:.45">${p.linhas.map(textoLinha).filter(Boolean).join(" · ")}</div>
                 </div>`).join("")}
             </div>
         </div>`;
