@@ -7677,19 +7677,93 @@ async function criarServicosDoPainel(orcId) {
     } else abrirPainelObra(_painelObraActual, "resumo");
 }
 
+// Mão de obra das horas do Registo diário, para o separador Financeiro da
+// obra. Não é um movimento do banco — os ordenados pagam-se à empresa e não
+// à obra — mas sem isto o Financeiro mostra só o material e a obra parece
+// custar muito menos do que custou. Horas não levam IVA, por isso o valor
+// serve tal e qual num ecrã que mostra tudo com IVA.
+// A conta completa, com as faturas de ordenados e as horas trocadas entre
+// obras, é a do Resumo (custosDasObras). Aqui estão as horas marcadas nesta
+// obra, que é o que falta a este ecrã.
+// shortcut: horas marcadas nesta obra mas ligadas a um serviço de outra contam
+// aqui e também na outra, no Resumo; juntar as duas contas no dia em que este
+// ecrã passar a ser o oficial do custo da obra.
+async function cartaoMaoDeObra(obraId) {
+    const { data, error } = await lerTudo(() => SB.from("registos_admin")
+        .select("horas, data, funcionarios(nome, valor_dia, salario_mensal)")
+        .eq("obra_id", obraId).eq("tipo", "presenca").order("data").order("id"));
+    // Falhar calado seria pior: o ecrã ficava com o material todo e sem a mão
+    // de obra, e a obra parecia custar menos do que custa
+    if (error) { console.error(error); return `<div class="card" style="margin-bottom:10px;padding:10px 14px;font-size:12px;color:#e0b486">⚠️ Não foi possível ler as horas desta obra: a mão de obra não entra nos números em baixo.</div>`; }
+    const regs = data || [];
+    if (!regs.length) return "";
+    const dPt = d => d ? d.split("-").reverse().join("/") : "";
+    let horas = 0, custo = 0;
+    const itens = regs.map(x => {
+        const h = Number(x.horas || 0), cd = custoDiaFunc(x.funcionarios), v = h * cd / 8;
+        horas += h; custo += v;
+        return { t: `${dPt(x.data)} ${x.funcionarios?.nome || "—"}: ${h} h × ${cd.toFixed(2)} €/dia ÷ 8`, v };
+    });
+    const contas = botaoContas("Mão de obra desta obra",
+        [{ t: `Horas do Registo diário (${horas.toLocaleString("pt-PT")} h × custo/dia ÷ 8)`, v: custo, itens, total: true }],
+        "Quem tem salário custa 14 meses mais a TSU da empresa (23,75 %) a dividir por 220 dias úteis; os temporários custam o valor/dia combinado. Horas não levam IVA. As horas marcadas nesta obra mas ligadas a um serviço de outra obra contam na outra: essa conta está no Resumo.");
+    return `<div class="card" style="margin-bottom:10px;padding:0;overflow:hidden">
+        <div style="padding:10px 14px;background:rgba(181,136,99,.08);display:flex;justify-content:space-between;align-items:center">
+            <span style="font-family:var(--font-title);font-size:11px;">Mão de obra (horas registadas)</span>
+            <span style="font-size:13px;font-weight:600;color:#e09486">−${custo.toFixed(2)} €</span>
+        </div>
+        <div style="padding:8px 14px;display:flex;justify-content:space-between;align-items:center;font-size:12px">
+            <div><div style="opacity:.6">${regs.length} dia${regs.length !== 1 ? "s" : ""} de registo</div>
+                <div style="font-weight:500">${horas.toLocaleString("pt-PT")} h do Registo diário</div></div>
+            <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:11px;opacity:.55">não passa pelo banco</span>${contas}
+            </div>
+        </div>
+    </div>`;
+}
+
+// Os recibos de uma fatura, debaixo dela. O valor da linha de cima é o da
+// fatura; estes são o dinheiro que entrou (ou saiu) e as datas em que o fez,
+// que podem não ser a data da fatura. Sem sinal, para não parecer que somam
+// ao total.
+function linhasDeRecibos(m, parciais) {
+    const recibos = parciais?.[m.id] || [];
+    if (!recibos.length) return "";
+    const ent = m.tipo === "entrada";
+    return recibos.map(p => `<div style="padding:3px 14px 3px 30px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:.7">
+        <span>↳ ${ent ? "Recebido" : "Pago"} ${esc((p.data || "").split("-").reverse().join("/"))} · ${esc(p.recibo || "recibo sem número")}</span>
+        <span style="font-weight:600;color:${ent ? "#8fbfa0" : "#e09486"}">${Number(p.valor || 0).toFixed(2)} €</span>
+    </div>`).join("");
+}
+
 async function carregarPainelFinanceiro() {
     const el = document.getElementById("painelTab-financeiro");
     el.innerHTML = `<div style="padding:24px;text-align:center;opacity:.5">A carregar...</div>`;
+    // A obra fixa-se aqui: são três leituras seguidas e pelo meio o
+    // utilizador pode trocar de obra, ficando o ecrã com as faturas de uma e
+    // a mão de obra da outra
+    const obraId = _painelObraActual.id;
     const { data } = await SB.from("movimentos_financeiros")
         .select("id, data_documento, tipo, referencia, valor_total, estado_pagamento, observacoes, fornecedores(nome), categorias_financeiras(nome)")
-        .eq("obra_id", _painelObraActual.id).eq("ativo", true)
+        .eq("obra_id", obraId).eq("ativo", true)
         .order("data_documento", { ascending: false });
-    const parciais = await lerPagamentosParciais((data || []).filter(m => m.estado_pagamento !== "pago").map(m => m.id));
+    // Também as faturas já pagas: uma fatura paga em duas fases tem dois
+    // recibos, e é aqui que se vê quando é que o dinheiro entrou mesmo.
+    const parciais = await lerPagamentosParciais((data || []).map(m => m.id));
+    const maoDeObra = await cartaoMaoDeObra(obraId);
+    // O ?. é para o painel fechado a meio do carregamento: aí não há obra
+    // nenhuma e não há nada para desenhar
+    if (_painelObraActual?.id !== obraId) return;
     // Registar um pagamento sem ir ao Fluxo de caixa: o movimento abre já com esta obra
     const barra = `<div class="painel-fin-barra"><button class="btn-icone painel-fin-novo" onclick="novoMovimentoDaObra()"
         title="Registar um pagamento ou recebimento desta obra">＋ Registar pagamento</button>
         <span style="font-size:11px;opacity:.6">Valores com IVA, como no banco. O Resumo mostra-os sem IVA.</span></div>`;
-    if (!data?.length) { el.innerHTML = barra + `<div style="padding:24px;text-align:center;opacity:.5">Sem movimentos financeiros.</div>`; return; }
+    // Uma obra pode ainda não ter faturas nenhumas e já ter horas marcadas
+    if (!data?.length) {
+        el.innerHTML = barra + maoDeObra +
+            `<div style="padding:24px;text-align:center;opacity:.5">Sem movimentos financeiros.</div>`;
+        return;
+    }
     // Entradas todas juntas (adjudicação, reforços, pagamentos parciais…),
     // em primeiro lugar; as saídas ficam agrupadas por categoria
     const ENTRADAS = "Recebido do cliente";
@@ -7704,7 +7778,7 @@ async function carregarPainelFinanceiro() {
         porCat[cat].items.push(m);
     });
     if (!porCat[ENTRADAS].items.length) delete porCat[ENTRADAS];
-    el.innerHTML = barra + Object.entries(porCat).map(([cat, d]) => `
+    el.innerHTML = barra + maoDeObra + Object.entries(porCat).map(([cat, d]) => `
         <div class="card" style="margin-bottom:10px;padding:0;overflow:hidden">
             <div style="padding:10px 14px;background:rgba(181,136,99,.08);display:flex;justify-content:space-between;align-items:center">
                 <span style="font-family:var(--font-title);font-size:11px;">${cat}</span>
@@ -7724,7 +7798,7 @@ async function carregarPainelFinanceiro() {
                         ${estadoPagamentoCurto(m, parciais)}</div>
                     ${m.tipo === "entrada" ? `<button class="btn-icone" title="Gerar declaração de valores" onclick="abrirDeclaracaoValores('${m.id}')">📄</button>` : ""}
                 </div>
-            </div>`).join("")}
+            </div>` + linhasDeRecibos(m, parciais)).join("")}
         </div>`).join("");
 }
 
