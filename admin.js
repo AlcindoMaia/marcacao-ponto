@@ -7751,7 +7751,9 @@ async function carregarPainelFinanceiro() {
     // recibos, e é aqui que se vê quando é que o dinheiro entrou mesmo.
     const parciais = await lerPagamentosParciais((data || []).map(m => m.id));
     const maoDeObra = await cartaoMaoDeObra(obraId);
-    if (_painelObraActual.id !== obraId) return;
+    // O ?. é para o painel fechado a meio do carregamento: aí não há obra
+    // nenhuma e não há nada para desenhar
+    if (_painelObraActual?.id !== obraId) return;
     // Registar um pagamento sem ir ao Fluxo de caixa: o movimento abre já com esta obra
     const barra = `<div class="painel-fin-barra"><button class="btn-icone painel-fin-novo" onclick="novoMovimentoDaObra()"
         title="Registar um pagamento ou recebimento desta obra">＋ Registar pagamento</button>
