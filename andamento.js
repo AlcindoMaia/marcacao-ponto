@@ -50,8 +50,9 @@ const DIAS_DIARIO = 30;
 let _autoEmEdicao = null;   // null, ou { id|null, numero, data, taxa_iva, notas, estado, pct: {servico_id: %} }
 
 // "50/30/20" -> [50, 80, 100] (% acumulada no fim de cada prestação)
+const partesPlano = txt => String(txt || "").replace(/,/g, ".").split(/[\/;+ ]+/).map(Number).filter(n => n > 0);
 function planoAcumulado(txt) {
-    const partes = String(txt || "").split(/[\/;+ ]+/).map(Number).filter(n => n > 0);
+    const partes = partesPlano(txt);
     let acum = 0;
     return partes.map(p => (acum = Math.min(100, acum + p)));
 }
@@ -76,8 +77,8 @@ async function carregarPainelAndamento() {
     if (_andamento.obraId !== obraId) _autoEmEdicao = null;   // outra obra: fecha o auto aberto
     el.innerHTML = `<div style="padding:24px;text-align:center;opacity:.5">A carregar...</div>`;
 
-    const desde = new Date(Date.now() - DIAS_DIARIO * 86400000).toISOString().slice(0, 10);
-    const hoje  = new Date().toISOString().slice(0, 10);
+    const desde = new Date(Date.now() - DIAS_DIARIO * 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Lisbon" });
+    const hoje  = hojeISO();
     const servicosDaObra = campos => SB.from("obra_servicos").select(campos).eq("obra_id", obraId).order("ordem").order("created_at");
     const [fasesRes, autosRes, servRes0, diarioRes, regRes, tarRes, fotRes, contasRes, orcsRes, pubsRes] = await Promise.all([
         SB.from("obra_fases").select("*").eq("obra_id", obraId).order("ordem").order("created_at"),
@@ -471,7 +472,7 @@ function htmlAutos() {
 
 async function gravarPlanoPagamentos(txt) {
     const plano = txt.trim();
-    const soma = plano.split(/[\/;+ ]+/).map(Number).reduce((s, n) => s + (n > 0 ? n : 0), 0);
+    const soma = Math.round(partesPlano(plano).reduce((s, n) => s + n, 0) * 100) / 100;
     if (plano && Math.abs(soma - 100) > 0.01) msgAndamento(`Atenção: as prestações somam ${soma}% em vez de 100%.`, "err");
     const { error } = await SB.from("obras").update({ plano_pagamentos: plano || null }).eq("id", _painelObraActual.id);
     if (error) return msgAndamento("Não foi possível gravar o plano: " + error.message, "err");
@@ -492,7 +493,7 @@ function novoAuto() {
     // Com plano, o auto começa na % acumulada da prestação correspondente
     const prest = planoAcumulado(_painelObraActual.plano_pagamentos ?? "50/30/20")[numero - 1];
     _autoEmEdicao = {
-        id: null, numero, data: new Date().toISOString().slice(0, 10), estado: "rascunho",
+        id: null, numero, data: hojeISO(), estado: "rascunho",
         taxa_iva: ultimo ? Number(ultimo.taxa_iva) : 23, notas: "",
         pct: Object.fromEntries(_andamento.servicos.map(s => [s.id, Math.max(ant[s.id] || 0, prest || 0)])),
         prestacao: prest ? `Prestação ${numero} do plano: ${prest}% acumulado. Ajusta se o combinado for outro.` : "",
@@ -602,7 +603,7 @@ async function gravarAuto() {
     if (!linhas.some(l => l.valor !== 0)) return msgAndamento("Este auto não acrescenta nada aos anteriores.", "err");
 
     const dados = {
-        data: document.getElementById("autoData").value || new Date().toISOString().slice(0, 10),
+        data: document.getElementById("autoData").value || hojeISO(),
         taxa_iva: Number(document.getElementById("autoIva").value) || 0,
         estado: document.getElementById("autoEstado").value,
         notas: document.getElementById("autoNotas").value.trim() || null,
@@ -665,7 +666,7 @@ function diasDoDiario() {
 
 function htmlDiario() {
     const dias = diasDoDiario();
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = hojeISO();
     const titulo = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <div style="font-family:var(--font-title,sans-serif);font-size:12px;opacity:.6">Diário de obra · últimos ${DIAS_DIARIO} dias</div>
         ${dias.some(d => d.data === hoje) ? "" : `<button class="btn-secondary" style="padding:4px 12px;font-size:12px" onclick="editarNotaDia('${hoje}')">+ Nota de hoje</button>`}
