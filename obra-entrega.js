@@ -222,7 +222,7 @@ async function extraDoPedido(pedidoId, obraId, mensagem) {
 // ── Remates ──────────────────────────────────────────────────
 function htmlRemates() {
     const lista = _entrega.remates;
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = hojeISO();
     const abertos = lista.filter(r => r.estado === "aberto");
     const confirmados = lista.filter(r => r.cliente_confirmou_em).length;
     let h = tituloCartao("Remates e entrega da obra",
@@ -265,7 +265,7 @@ function htmlRemates() {
     // Auto de entrega
     const entrega = _entrega.entrega;
     h += `<div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1);display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
-        <label style="font-size:12px">Data da entrega<input id="dataEntrega" type="date" value="${entrega || new Date().toISOString().slice(0, 10)}" style="width:auto"></label>
+        <label style="font-size:12px">Data da entrega<input id="dataEntrega" type="date" value="${entrega || hojeISO()}" style="width:auto"></label>
         <button class="btn-primary" style="padding:6px 14px;font-size:12px" onclick="pdfAutoEntrega()">📄 Auto de entrega (PDF)</button>
         <div style="font-size:12px;opacity:.65;flex-basis:100%">${entrega ? `Obra entregue a ${dataAnd(entrega)}.` : "O PDF leva os remates, os trabalhos a mais aceites e as assinaturas. Ao gerar, fica guardada a data da entrega."}${abertos.length ? ` Atenção: ${abertos.length} remate(s) ainda por resolver vão no auto como pendentes.` : ""}</div>
     </div>`;
@@ -349,7 +349,7 @@ async function gravarRemate() {
 
 async function resolverRemate(id, input) {
     const ficheiro = input?.files?.[0] || null;
-    const upd = { estado: "resolvido", resolvido_em: new Date().toISOString().slice(0, 10), cliente_confirmou_em: null };
+    const upd = { estado: "resolvido", resolvido_em: hojeISO(), cliente_confirmou_em: null };
     try {
         if (ficheiro) { msgAndamento("A carregar a foto…"); upd.foto_depois = await carregarFotoRemate(ficheiro); }
         const { error } = await SB.from("obra_remates").update(upd).eq("id", id);
@@ -390,7 +390,7 @@ async function abrirFotoRemate(id, qual) {
 
 // ── Auto de entrega (PDF) ────────────────────────────────────
 async function pdfAutoEntrega() {
-    const data = document.getElementById("dataEntrega")?.value || new Date().toISOString().slice(0, 10);
+    const data = document.getElementById("dataEntrega")?.value || hojeISO();
     let jsPDF;
     try { ({ jsPDF } = await carregarJsPDF()); }
     catch (e) { return msgAndamento("Não foi possível preparar o PDF: " + e.message, "err"); }
