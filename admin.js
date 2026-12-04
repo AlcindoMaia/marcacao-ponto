@@ -4888,7 +4888,7 @@ async function vgCarregarPontoHoje() {
         cont.innerHTML = '<div style="padding:14px 0;font-size:14px;opacity:.7">Ninguém planeado nem a marcar hoje.</div>';
         return;
     }
-    cont.innerHTML = linhas.map((l, i) => {
+    cont.innerHTML = linhas.map(l => {
         let aviso = "", botao = "";
         if (l.aberta) {
             const diaAb = diaLisboa(l.aberta.datahora), hAb = horaLisboa(l.aberta.datahora);
@@ -4900,11 +4900,11 @@ async function vgCarregarPontoHoje() {
                 ? `<a class="btn-secondary" style="font-size:12px;padding:4px 12px;flex-shrink:0;text-decoration:none" href="${esc(url)}" target="_blank" rel="noopener noreferrer">📲 Lembrar</a>`
                 : `<span style="font-size:11px;opacity:.6;flex-shrink:0">sem telemóvel na ficha</span>`;
         }
-        return `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;${i ? "border-top:1px solid rgba(0,0,0,.07)" : ""}">
-            <span style="width:9px;height:9px;border-radius:50%;background:${l.cor};flex-shrink:0"></span>
-            <div style="flex:1;min-width:0">
-                <div style="font-weight:600;font-size:14px">${esc(l.f.nome)}</div>
-                <div style="font-size:13px;opacity:.75">${l.estado}</div>
+        return `<div class="vg-linha">
+            <span class="vg-linha-ponto" style="background:${l.cor}"></span>
+            <div class="vg-linha-txt">
+                <div class="vg-linha-tit">${esc(l.f.nome)}</div>
+                <div class="vg-linha-sub">${l.estado}</div>
                 ${aviso}
             </div>
             ${botao}
@@ -4941,12 +4941,12 @@ async function vgCarregarAlertas() {
         return;
     }
 
-    cont.innerHTML = alertas.map((a, i) => `
-        <div style="display:flex;align-items:center;gap:14px;padding:12px 0;${i ? "border-top:1px solid rgba(0,0,0,.07)" : ""}">
-            <span style="width:36px;height:36px;border-radius:9px;background:${a.cor};display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">${a.icone}</span>
-            <div style="flex:1;min-width:0">
-                <div style="font-weight:600;font-size:14px">${esc(a.titulo)}</div>
-                <div style="font-size:13px;opacity:.65;margin-top:1px">${esc(a.sub)}</div>
+    cont.innerHTML = alertas.map(a => `
+        <div class="vg-linha">
+            <span class="vg-linha-ic" style="background:${a.cor}">${a.icone}</span>
+            <div class="vg-linha-txt">
+                <div class="vg-linha-tit">${esc(a.titulo)}</div>
+                <div class="vg-linha-sub">${esc(a.sub)}</div>
             </div>
             ${a.lista || a.fluxo || a.tab || a.ir || a.orc || a.accao ? `<button class="btn-secondary" style="font-size:12px;padding:4px 12px;flex-shrink:0"
                         onclick="${a.lista ? `abrirListaRapida('${a.lista}')`
@@ -5748,17 +5748,17 @@ async function vgCarregarObras() {
     (servicos || []).slice().sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0))
         .forEach(s => { if (!s.concluido && !fase[s.obra_id]) fase[s.obra_id] = s.nome; });
 
-    cont.innerHTML = obras.map((o, i) => {
+    cont.innerHTML = obras.map(o => {
         const pc  = pctConclusaoObra(o, (fases || []).filter(f => f.obra_id === o.id));
         const sub = [fase[o.id] || o.local || o.codigo, pc ? `${pc}%` : null].filter(Boolean).join(" · ");
         const g   = gasto[o.id] || 0, orc = orcamento[o.id] || 0;
         const c   = custos[String(o.id)];
-        return `<div class="vg-obra" style="${i ? "border-top:1px solid rgba(0,0,0,.07)" : ""}">
+        return `<div class="vg-obra">
             <div class="vg-obra-linha" role="button" tabindex="0" aria-expanded="false" data-id="${esc(o.id)}">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-                <div style="min-width:0;flex:1">
-                    <div style="font-weight:600;font-size:14px">${esc(o.nome)}</div>
-                    <div style="font-size:13px;opacity:.65;margin-top:1px">${esc(sub || "sem fase definida")}</div>
+                <div class="vg-linha-txt">
+                    <div class="vg-linha-tit">${esc(o.nome)}</div>
+                    <div class="vg-linha-sub">${esc(sub || "sem fase definida")}</div>
                 </div>
                 <div style="text-align:right;flex-shrink:0">
                     <div style="font-size:13px;font-weight:600">${vgEuros(g)} ${botaoContas("Custo real de " + o.nome, [
@@ -5770,8 +5770,8 @@ async function vgCarregarObras() {
                 ${vgEtiqueta(o.id, orcamento, gasto, horasOrc, horasReais)}
                 <span class="vg-obra-seta" aria-hidden="true">▾</span>
             </div>
-            <div style="height:5px;border-radius:3px;background:rgba(0,0,0,.08);margin-top:8px;overflow:hidden">
-                <i style="display:block;height:100%;width:${pc}%;background:var(--text-dark);border-radius:3px"></i>
+            <div class="vg-obra-barra">
+                <i style="width:${pc}%"></i>
             </div>
             </div>
             <div class="vg-gaveta"><div class="vg-gaveta-dentro">${vgAtalhosObra(o)}</div></div>
