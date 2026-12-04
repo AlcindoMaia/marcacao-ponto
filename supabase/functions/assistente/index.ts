@@ -636,7 +636,7 @@ Deno.serve(async (req) => {
     if (erroUser || !user?.email) return resposta({ erro: "Sessão inválida" }, 401);
 
     const { data: ehAdmin } = await admin
-        .from("admins").select("email").eq("email", user.email).maybeSingle();
+        .from("admins").select("email").ilike("email", user.email).maybeSingle();
     if (!ehAdmin) return resposta({ erro: "Sem permissão" }, 403);
 
     // ---- Teto diário ----
