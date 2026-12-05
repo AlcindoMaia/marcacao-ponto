@@ -40,6 +40,12 @@ function temStock(tipo) {
   return tipo === "consumivel" || tipo === "mercadoria";
 }
 
+// Consumível ou mercadoria que volta ao armazém é uma entrada (como no stock.js);
+// como "saída" abatia ao stock o que afinal continua da empresa.
+function tipoMovimentoCarga(destinoId, tipoArtigo) {
+  return destinoId === "armazem" && temStock(tipoArtigo) ? "entrada" : "saida";
+}
+
 function diaLocal() {
   return new Date().toLocaleDateString("sv-SE", { timeZone: TZ });
 }
@@ -309,7 +315,7 @@ async function terminarSessao() {
 
   const movimentos = sessao.itens.map(item => ({
     artigo_id:       item.artigo.id,
-    tipo_movimento:  "saida",
+    tipo_movimento:  tipoMovimentoCarga(sessao.destino.id, item.artigo.tipo_artigo),
     quantidade:      item.quantidade,
     data_movimento:  data_mov,
     obra_origem_id:  sessao.origem.id  !== "armazem" ? sessao.origem.id  : null,

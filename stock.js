@@ -70,7 +70,7 @@ async function renderFormulario() {
   // Preencher selects de obra
   const opcoesObra = `<option value="">— Selecionar —</option>
     <option value="armazem">📦 Armazém</option>
-    ${obras.map(o => `<option value="${o.id}">${o.nome}</option>`).join("")}`;
+    ${obras.map(o => `<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join("")}`;
 
   document.querySelectorAll(".selectObra").forEach(sel => sel.innerHTML = opcoesObra);
 
@@ -214,7 +214,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const art = await carregarArtigo(codigoArtigo);
 
   if (!art) {
-    mostrarBloqueio("Artigo não encontrado", `Não existe nenhum artigo com o código <strong>${codigoArtigo}</strong>.<br>Verifique se o QR está actualizado.`);
+    mostrarBloqueio("Artigo não encontrado", `Não existe nenhum artigo com o código <strong>${esc(codigoArtigo)}</strong>.<br>Verifique se o QR está actualizado.`);
     return;
   }
 
