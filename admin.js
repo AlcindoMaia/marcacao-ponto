@@ -2782,6 +2782,20 @@ function partirComModelo(id, tipo) {
 
 // Avanço da obra: a % de cada pacote pesada pelo seu valor. Sem valores,
 // conta cada pacote por igual.
+// Previsão do custo e da margem no fim (ideia da Atelier Metric, 05/12/2026):
+// se gastámos X para fazer P % do trabalho, ao ritmo de agora o fim custa
+// X ÷ P. Abaixo de 10 % feito é cedo demais para prever, e sem custos não há
+// ritmo. Engana quando o material é comprado todo no início (prevê a mais).
+function previsaoNoFim(valor, custo, pct) {
+    const v = Number(valor) || 0, c = Number(custo) || 0, p = Number(pct) || 0;
+    if (!(v > 0)) return { motivo: "sem valor" };
+    if (!(c > 0)) return { motivo: "sem custos lançados" };
+    if (p < 10)   return { motivo: "cedo demais (menos de 10 % feito)" };
+    const custoFim = p >= 100 ? c : c / (p / 100);
+    const r2 = x => Math.round(x * 100) / 100;
+    return { custoFim: r2(custoFim), margemFim: r2(v - custoFim), margemPct: Math.round((v - custoFim) / v * 1000) / 10, falta: r2(Math.max(custoFim - c, 0)) };
+}
+
 function avancoDosPacotes(servicos) {
     const l = servicos || [];
     if (!l.length) return null;
@@ -3338,6 +3352,31 @@ async function abrirPainelObra(obra, tabInicial = "resumo") {
                 ...(margemPctObra !== null ? [{ t: "Margem ÷ valor", v: margemPctObra.toFixed(1) + " %" }] : []),
             ], "É o que sobra do valor dos serviços depois de tirar o custo real, sem IVA. Não é o dinheiro em caixa: para isso vê o Resumo (recebido menos gasto)."),
         },
+        (() => {
+            const av = avancoDosPacotes(servicos) || 0;
+            const pv = previsaoNoFim(totValor, custoObra, av);
+            const nota = "Ao ritmo de agora: se já se gastou o custo real para fazer a % de avanço da obra, o fim custa custo real ÷ avanço. "
+                + "Só aparece a partir de 10 % feito. Engana quando o material foi comprado quase todo no início (prevê custo a mais) ou quando há faturas e horas por lançar (prevê a menos). "
+                + "Serve para avisar cedo: se der negativo, vê os serviços com ⚠.";
+            return {
+                label: "Margem prevista no fim",
+                val: pv.custoFim == null ? "—" : eur(pv.margemFim),
+                sub: pv.custoFim == null ? pv.motivo : `${pv.margemPct.toFixed(1)}% · custo no fim ${eur(pv.custoFim)}`,
+                cor: pv.custoFim == null ? "rgba(255,255,255,.6)" : corMg(pv.margemFim),
+                accent: "#fb923c",
+                contas: botaoContas("Margem prevista no fim", pv.custoFim == null
+                    ? [{ t: "Valor dos serviços", v: totValor }, { t: "Custo real até hoje", v: custoObra }, { t: "Avanço", v: av + " %" }, { t: "Sem previsão", v: pv.motivo, total: true }]
+                    : [
+                        { t: "Custo real até hoje", v: custoObra },
+                        { t: "÷ Avanço da obra", v: av + " %" },
+                        { t: "= Custo previsto no fim", v: pv.custoFim },
+                        { t: "Ainda por gastar (previsto)", v: pv.falta, info: true },
+                        { t: "Valor dos serviços", v: totValor },
+                        { t: "Margem prevista no fim", v: pv.margemFim, total: true },
+                        { t: "Margem prevista ÷ valor", v: pv.margemPct.toFixed(1) + " %" },
+                    ], nota),
+            };
+        })(),
         {
             label: "Avanço",
             val: `${avancoDosPacotes(servicos)}%`,
@@ -3409,15 +3448,22 @@ async function abrirPainelObra(obra, tabInicial = "resumo") {
         const estadoBadge = s.concluido
             ? `<span style="background:rgba(143,191,160,.15);color:#8fbfa0;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap">✓ Feito</span>`
             : `<span style="background:rgba(255,255,255,.07);color:rgba(255,255,255,.55);padding:2px 8px;border-radius:10px;font-size:11px;white-space:nowrap">${pctPacote(s).toFixed(0)}% feito</span>`;
-        const extraBadge = s.extra
+        const pvS = previsaoNoFim(valor, mo + mat, s.concluido ? 100 : pctPacote(s));
+        const extraBadge = (s.extra
             ? `<span style="background:rgba(251,146,60,.15);color:#fb923c;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:600;margin-left:4px">Extra</span>`
-            : "";
+            : "") + (pvS.custoFim != null && pvS.margemFim < 0
+            ? `<span title="Ao ritmo de agora, este serviço acaba a custar ${eur(pvS.custoFim)}: mais do que vale" style="background:rgba(224,148,134,.15);color:#e09486;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:600;margin-left:4px">⚠ prevê prejuízo</span>`
+            : "");
         const d = detP[s.id] || { mo: [], mat: [], rec: [] };
         const contas = botaoContas(s.nome, [
             { t: "Valor do serviço", v: valor },
             { t: `Mão de obra ligada (${d.mo.length})`, v: -mo, itens: d.mo.map(x => ({ ...x, v: -x.v })) },
             { t: `Material ligado (${d.mat.length})`, v: -mat, itens: d.mat.map(x => ({ ...x, v: -x.v })) },
             { t: "Margem do serviço", v: valor - mo - mat, total: true },
+            ...(pvS.custoFim != null ? [
+                { t: `Custo previsto no fim (custo ÷ ${s.concluido ? 100 : pctPacote(s).toFixed(0)} % feito)`, v: pvS.custoFim, info: true },
+                { t: "Margem prevista no fim", v: pvS.margemFim, info: true },
+            ] : [{ t: "Previsão no fim", v: pvS.motivo, info: true }]),
             ...(d.rec.length ? [{ t: `Recebido do cliente para este serviço (${d.rec.length})`, v: recP[s.id] || 0, itens: d.rec, info: true }] : []),
         ], "Só conta o que ligaste a este serviço (no movimento, no Registo diário ou em \"Custos sem serviço\"). Sem IVA. O recebido é informação e não entra na margem.");
         return titulo + linhaServ(esc(s.nome), extraBadge, valor, mo, mat, estadoBadge,
@@ -9284,6 +9330,7 @@ async function abrirModalOrcamento(id = null) {
         CATEGORIAS_DEFAULT.forEach(nome => adicionarCategoria(nome, []));
     }
 
+    prepararImprevistosOrc();   // calculadoras.js: repõe a % de imprevistos
     actualizarTotaisOrc();
     document.getElementById('modalOrcamento').classList.remove('hidden');
 }
@@ -9312,6 +9359,7 @@ function adicionarCategoria(nome = '', linhas = [], catDbId = null) {
             '<button onclick="adicionarLinha(' + cid + ',\'mao_obra\')" class="btn-secondary" style="font-size:11px;padding:4px 10px">+ M.O.</button>' +
             '<button onclick="adicionarLinha(' + cid + ',\'material\')" class="btn-secondary" style="font-size:11px;padding:4px 10px">+ Mat.</button>' +
             '<button onclick="adicionarLinha(' + cid + ',\'outro\')" class="btn-secondary" style="font-size:11px;padding:4px 10px">+ Outro</button>' +
+            '<button onclick="abrirCalculadora(' + cid + ')" class="btn-secondary" style="font-size:11px;padding:4px 10px" title="Calculadora de materiais: pintura, pladur, cerâmico (latas, placas e sacos inteiros)">🧮</button>' +
             '<button onclick="this.closest(\'.orc-categoria\').remove();actualizarTotaisOrc()" style="background:none;border:none;cursor:pointer;opacity:.4;font-size:18px;padding:0 4px">×</button>' +
         '</div>' +
         '<div class="orc-linhas" data-cid="' + cid + '" style="padding:0"></div>';
@@ -9442,6 +9490,7 @@ function calcLinhaMatOuOutro(input) {
 
 // ── Totais ──────────────────────────────────────────────────
 function actualizarTotaisOrc() {
+    recalcularLinhaImprevistos();   // calculadoras.js: a linha de imprevistos segue o resto
     let maoObra = 0, materiais = 0, outros = 0;
 
     document.querySelectorAll('.orc-linha').forEach(linha => {
@@ -9948,12 +9997,6 @@ async function initGerarQr() {
 
 
 
-// Auto-complete nos orçamentos: activar quando o modal abre
-const _origAbrirModal = abrirModalOrcamento;
-abrirModalOrcamento = async function(id) {
-    await _origAbrirModal(id);
-    setTimeout(iniciarAutoCompleteClientes, 200);
-};
 
 // =======================================================
 
