@@ -12,8 +12,8 @@ const ler = f => fs.readFileSync(path.join(raiz, f), "utf8");
 
 // rh.js não toca na página ao carregar: corre inteiro num contexto isolado
 const rh = vm.createContext({});
-vm.runInContext(ler("rh.js") + "\n;globalThis.__rh = { valorDoRegisto, basePagamento, rhValorOrdenado, rhDiasPagos, custoDiaFunc, rhFaltasPorMotivo, rhFracaoFalta, rhPagaDiaInteiro, ePagamentoOrdenado, rhPagamentosDoMes, rhEstadoPagamento, rhChaveNome };", rh);
-const { valorDoRegisto, basePagamento, rhValorOrdenado, rhDiasPagos, custoDiaFunc, rhFaltasPorMotivo, rhFracaoFalta, rhPagaDiaInteiro, ePagamentoOrdenado, rhPagamentosDoMes, rhEstadoPagamento, rhChaveNome } = rh.__rh;
+vm.runInContext(ler("rh.js") + "\n;globalThis.__rh = { valorDoRegisto, basePagamento, rhValorOrdenado, rhDiasPagos, custoDiaFunc, custoHoras, rhFaltasPorMotivo, rhFracaoFalta, rhPagaDiaInteiro, ePagamentoOrdenado, rhPagamentosDoMes, rhEstadoPagamento, rhChaveNome };", rh);
+const { valorDoRegisto, basePagamento, rhValorOrdenado, rhDiasPagos, custoDiaFunc, custoHoras, rhFaltasPorMotivo, rhFracaoFalta, rhPagaDiaInteiro, ePagamentoOrdenado, rhPagamentosDoMes, rhEstadoPagamento, rhChaveNome } = rh.__rh;
 
 // admin.js mexe na página ao carregar: tiram-se só as funções que se testam
 function funcaoDe(ficheiro, nome) {
@@ -262,4 +262,12 @@ test("cotNumInput: preço com ponto decimal a começar em 0 não vira milhares",
     assert.equal(cot.cotNumInput("1.234"), 1234);
     assert.equal(cot.cotNumInput("1.234,56"), 1234.56);
     assert.equal(cot.cotNumInput("1234.56"), 1234.56);
+});
+
+test("custo de horas: um dia custa no máximo 8 h, como se paga", () => {
+    assert.equal(custoHoras(temporario, 10), 50);            // antes: 62,5
+    assert.equal(custoHoras(temporario, 4), 25);
+    assert.equal(custoHoras(temporario, 0), 0);
+    assert.equal(custoHoras(null, 8), 0);
+    assert.equal(custoHoras(temporario, 10), rhValorOrdenado(temporario, 1, {}, rhDiasPagos([{ data: "d", horas: 10 }])).valor);
 });

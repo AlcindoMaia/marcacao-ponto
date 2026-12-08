@@ -601,6 +601,12 @@ function custoDiaFunc(f) {
     return Number(f?.valor_dia || 0);
 }
 
+// Custo de um registo de horas. Um dia vale no máximo 8 h (como se paga em
+// rhDiasPagos e valorDoRegisto): 10 h num dia custam um dia, não 1,25.
+function custoHoras(f, horas) {
+    return custoDiaFunc(f) * Math.min(Number(horas) || 0, 8) / 8;
+}
+
 // Dias que se pagam a quem trabalha à jornada: um dia de 8 h ou mais vale
 // um dia, meio dia vale metade (decisão do Alcindo, 09/11). Recebe as
 // presenças como [{ data, horas }] e soma as horas de cada dia primeiro,
