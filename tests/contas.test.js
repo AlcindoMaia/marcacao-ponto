@@ -32,6 +32,18 @@ vm.runInContext([funcaoDe("admin.js", "semIva"), funcaoDe("admin.js", "orcSemIva
     + "\n;globalThis.__adm = { semIva, orcSemIva };", adm);
 const { semIva, orcSemIva } = adm.__adm;
 
+// DRE de uma obra: mesmo Custo real do painel (custosDasObras)
+const dre = vm.createContext({ ePagamentoOrdenado });
+vm.runInContext(`const eReciboVencimento = ePagamentoOrdenado;\n${funcaoDe("admin.js", "custosDreObra")}\n;globalThis.__f = custosDreObra;`, dre);
+test("DRE da obra: o custo inclui o material do armazém e não repete os ordenados", () => {
+    const c = { matFat: 100, moFat: 50, matStock: 30, moHoras: 200, moEntrou: 10, matEntrou: 5, moSaiu: 0, matSaiu: 20 };
+    c.total = c.moHoras + c.moFat - c.moSaiu + c.moEntrou + c.matFat - c.matSaiu + c.matEntrou + c.matStock;
+    const movs = [{ tipo: "saida", fonte: "ordenados" }, { tipo: "saida", referencia: "FT 1" }, { tipo: "entrada" }];
+    const r = dre.__f(c, movs);
+    assert.equal(r.totalCus + c.moHoras + r.ajusteObras, c.total);
+    assert.deepEqual(r.custosFat, [movs[1]]);
+});
+
 const temporario  = { valor_dia: 50 };
 const assalariado = { valor_dia: 45, salario_mensal: 1000 };
 
