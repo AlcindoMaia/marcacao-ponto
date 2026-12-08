@@ -9966,6 +9966,16 @@ abrirModalOrcamento = async function(id) {
 // somam outra vez (ePagamentoOrdenado, em rh.js)
 const eReciboVencimento = ePagamentoOrdenado;
 
+// DRE de uma obra: tem de dar o mesmo Custo real do painel (custosDasObras),
+// com o material do armazém, e a lista por categoria não leva os ordenados
+function custosDreObra(c, movs) {
+    return {
+        custosFat: movs.filter(m => m.tipo === "saida" && !eReciboVencimento(m)),
+        totalCus: c.matFat + c.moFat + c.matStock,
+        ajusteObras: (c.moEntrou + c.matEntrou) - (c.moSaiu + c.matSaiu),
+    };
+}
+
 let _pedidoDRE = 0;
 async function carregarDRE() {
     const periodo = document.getElementById("drePeriodo")?.value || "ano";
@@ -10024,10 +10034,8 @@ async function carregarDRE() {
     let custosFat, totalCus, custoMO, linhasCusto, ajusteObras = 0;
     if (obraId) {
         const c = custos[String(obraId)];
-        custosFat   = data.filter(m => m.tipo === "saida");
-        totalCus    = c.matFat + c.moFat;
+        ({ custosFat, totalCus, ajusteObras } = custosDreObra(c, data));
         custoMO     = c.moHoras;
-        ajusteObras = (c.moEntrou + c.matEntrou) - (c.moSaiu + c.matSaiu);
         linhasCusto = linhasContasCusto(c);
     } else {
         custosFat = data.filter(m => m.tipo === "saida" && !eReciboVencimento(m));
@@ -10075,6 +10083,7 @@ async function carregarDRE() {
     const cusByCat = {};
     custosFat.forEach(m => { const c = m.categorias_financeiras?.nome || "Sem categoria"; cusByCat[c] = (cusByCat[c]||0) + semIva(m); });
     if (custoMO > 0) cusByCat["Mão de obra (Registo diário)"] = custoMO;
+    if (obraId && Math.abs(custos[String(obraId)].matStock) > 0.005) cusByCat["Material do armazém"] = custos[String(obraId)].matStock;
     if (Math.abs(ajusteObras) > 0.005) cusByCat[ajusteObras > 0 ? "Ligado a serviços desta obra, lançado noutra" : "Lançado aqui, ligado a outra obra"] = ajusteObras;
     document.getElementById("dreDetalheCustos").innerHTML = Object.entries(cusByCat).sort((a,b)=>b[1]-a[1]).map(([cat,val]) =>
         `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05);font-size:13px">
