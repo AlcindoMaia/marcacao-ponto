@@ -494,7 +494,7 @@ async function custosDasObras(ids, periodo = null) {
     });
     (regs.data || []).forEach(x => {
         const o = r[String(x.obra_id)]; if (!o) return;
-        const h = Number(x.horas || 0), cd = custoDiaFunc(x.funcionarios), v = h * cd / 8;
+        const h = Number(x.horas || 0), cd = custoDiaFunc(x.funcionarios), v = custoHoras(x.funcionarios, h);
         o.horas += h; o.moHoras += v;
         o.regs.push({ t: `${dPt(x.data)} ${x.funcionarios?.nome || ""}: ${h} h × ${cd.toFixed(2)} €/dia ÷ 8`, v });
     });
@@ -514,7 +514,7 @@ async function custosDasObras(ids, periodo = null) {
         if (!g || !s || g.tipo !== "presenca" || !noPeriodo(g.data)) return;   // só presenças, como as horas da obra
         const de = String(g.obra_id), para = String(s.obra_id);
         if (de === para) return;
-        const cd = custoDiaFunc(g.funcionarios), v = Number(l.horas || 0) * cd / 8;
+        const v = custoHoras(g.funcionarios, l.horas);
         const t = `Horas de ${g.funcionarios?.nome || "—"} (${dPt(g.data)})`;
         if (r[de])   { r[de].saiu.push({ t: `${t} ligadas a "${s.nome}" (${s.obras?.nome || "outra obra"})`, v: -v }); r[de].moSaiu += v; }
         if (r[para]) { r[para].entrou.push({ t: `${t} marcadas em ${g.obras?.nome || "outra obra"}`, v }); r[para].moEntrou += v; }
@@ -3289,7 +3289,7 @@ async function abrirPainelObra(obra, tabInicial = "resumo") {
     const somaEm = (o, k, v) => { o[k] = (o[k] || 0) + v; };
     (regServs || []).forEach(r => {
         const reg = r.registos_admin, vd = custoDiaFunc(reg?.funcionarios), h = Number(r.horas || 0);
-        const c = h * vd / 8;
+        const c = custoHoras(reg?.funcionarios, h);
         somaEm(moP, r.obra_servico_id, c);
         det(r.obra_servico_id).mo.push({ t: `${dataPt(reg?.data)} ${reg?.funcionarios?.nome || ""}: ${h} h × ${vd.toFixed(2)} €/dia ÷ 8`, v: c });
     });
@@ -7773,7 +7773,7 @@ async function cartaoMaoDeObra(obraId) {
     const dPt = d => d ? d.split("-").reverse().join("/") : "";
     let horas = 0, custo = 0;
     const itens = regs.map(x => {
-        const h = Number(x.horas || 0), cd = custoDiaFunc(x.funcionarios), v = h * cd / 8;
+        const h = Number(x.horas || 0), cd = custoDiaFunc(x.funcionarios), v = custoHoras(x.funcionarios, h);
         horas += h; custo += v;
         return { t: `${dPt(x.data)} ${x.funcionarios?.nome || "—"}: ${h} h × ${cd.toFixed(2)} €/dia ÷ 8`, v };
     });
@@ -10076,12 +10076,12 @@ async function carregarDRE() {
         custosFat = data.filter(m => m.tipo === "saida" && !eReciboVencimento(m));
         totalCus  = custosFat.reduce((s,m) => s + semIva(m), 0);
         const regs = regRes.data || [];
-        custoMO   = regs.reduce((s,r) => s + Number(r.horas||0) * custoDiaFunc(r.funcionarios) / 8, 0);
+        custoMO   = regs.reduce((s,r) => s + custoHoras(r.funcionarios, r.horas), 0);
         const horas = regs.reduce((s,r) => s + Number(r.horas||0), 0);
         linhasCusto = [
             { t: `Faturas e despesas (${custosFat.length})`, v: totalCus, itens: it(custosFat) },
             { t: `Mão de obra: ${horas.toLocaleString("pt-PT")} h do Registo diário × custo/dia ÷ 8`, v: custoMO,
-              itens: regs.map(r => ({ t: `${dPt(r.data)} ${r.funcionarios?.nome || ""}: ${Number(r.horas||0)} h × ${custoDiaFunc(r.funcionarios).toFixed(2)} €/dia ÷ 8`, v: Number(r.horas||0) * custoDiaFunc(r.funcionarios) / 8 })) },
+              itens: regs.map(r => ({ t: `${dPt(r.data)} ${r.funcionarios?.nome || ""}: ${Number(r.horas||0)} h × ${custoDiaFunc(r.funcionarios).toFixed(2)} €/dia ÷ 8`, v: custoHoras(r.funcionarios, r.horas) })) },
             ...(recibos.length ? [{ t: `Ordenados pagos (${recibos.length}): recibos e pagamentos dos Ordenados, não somados: já estão na mão de obra`, v: recibos.reduce((s,m) => s + semIva(m), 0), itens: it(recibos), info: true }] : []),
             { t: "Custos", v: totalCus + custoMO, total: true },
         ];
