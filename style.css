@@ -885,6 +885,8 @@ body.dark .plan-add:hover { background: rgba(255,255,255,.08); color: #f0f0f0; }
     #modalPainelObra .serv-row > div:nth-child(n+5),
     #modalPainelObra .serv-thead span:nth-child(n+5) { display: none; }
     #modalPainelObra #painelObraKpis { grid-template-columns: repeat(2,1fr) !important; }
+    /* 5 números em 2 colunas: a previsão no fim ocupa a linha toda */
+    #modalPainelObra #painelObraKpis > .painel-kpi:nth-child(5) { grid-column: 1 / -1; }
 }
 /* Linha animada do leitor de QR de faturas */
 #qrScanLine { animation: scanLine 2s ease-in-out infinite; }

@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="Maia">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <link rel="stylesheet" href="telemovel.css?v=8">
 <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
 
@@ -1509,6 +1509,13 @@ document.getElementById("btnLogin").addEventListener("click", function () {
             <textarea id="orcNotas" rows="3" placeholder="Notas adicionais..." style="resize:vertical"></textarea>
         </div>
 
+        <!-- Imprevistos: % sobre os trabalhos, numa linha à parte (calculadoras.js) -->
+        <div class="form-group" style="margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <label for="orcImprevistos" style="margin:0">Imprevistos (%)</label>
+            <input id="orcImprevistos" type="number" min="0" max="50" step="0.5" placeholder="0" oninput="mudarImprevistosOrc()" style="width:90px;text-align:right">
+            <span style="font-size:12px;opacity:.6">Cria o capítulo "Imprevistos" com esta % do valor dos trabalhos. O cliente vê esta linha no PDF.</span>
+        </div>
+
         <!-- Totais -->
         <div class="card" style="background:rgba(181,136,99,.06);border:1px solid rgba(181,136,99,.2);margin-bottom:20px">
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;text-align:center">
@@ -1621,7 +1628,7 @@ document.getElementById("btnLogin").addEventListener("click", function () {
         </div>
 
         <!-- KPIs (preenchidos pelo admin.js) -->
-        <div id="painelObraKpis" style="display:none;grid-template-columns:repeat(4,1fr);border-bottom:1px solid rgba(255,255,255,.08);flex-shrink:0"></div>
+        <div id="painelObraKpis" style="display:none;grid-template-columns:repeat(5,1fr);border-bottom:1px solid rgba(255,255,255,.08);flex-shrink:0"></div>
 
         <!-- Conteúdo -->
         <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column">
@@ -2001,7 +2008,8 @@ document.getElementById("btnLogin").addEventListener("click", function () {
 <script src="obra-entrega.js?v=3"></script>
 <script src="rh.js?v=11"></script>
 <script src="excel.js?v=1"></script>
-<script src="admin.js?v=62"></script>
+<script src="calculadoras.js?v=1"></script>
+<script src="admin.js?v=63"></script>
 <script src="push.js?v=3"></script>
 <script src="telemovel.js?v=5"></script>
 
