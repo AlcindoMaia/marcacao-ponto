@@ -261,6 +261,7 @@ function abrirTab(nome, sub) {
     if (nome === "inventario") {
         initInventario();
         if (sub === "movimentos") abrirSubTabMovimentos();
+        else if (sub === "precos") document.querySelector('.inv-subtab[data-invtab="precos"]')?.click();
         else guardarSitio({ sub: document.querySelector(".inv-subtab.active")?.dataset.invtab || null });
     }
     if (nome === "obras") {
@@ -6002,6 +6003,7 @@ async function initInventario() {
                 await carregarFiltrosMovStock();
                 await carregarMovimentosStock();
             }
+            if (btn.dataset.invtab === "precos") await initPrecosCompra();
         };
     });
     await carregarArtigos();
