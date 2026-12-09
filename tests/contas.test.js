@@ -283,3 +283,14 @@ test("custo de horas: um dia custa no máximo 8 h, como se paga", () => {
     assert.equal(custoHoras(null, 8), 0);
     assert.equal(custoHoras(temporario, 10), rhValorOrdenado(temporario, 1, {}, rhDiasPagos([{ data: "d", horas: 10 }])).valor);
 });
+
+test("taxaIvaOrc: IVA 0 % num orçamento não vira 23 %", () => {
+    const o = vm.createContext({});
+    vm.runInContext(funcaoDe("admin.js", "taxaIvaOrc"), o);
+    assert.equal(o.taxaIvaOrc("0"), 0);
+    assert.equal(o.taxaIvaOrc(0), 0);
+    assert.equal(o.taxaIvaOrc("6"), 6);
+    assert.equal(o.taxaIvaOrc(""), 23);
+    assert.equal(o.taxaIvaOrc(null), 23);
+    assert.equal(o.taxaIvaOrc("abc"), 23);
+});
