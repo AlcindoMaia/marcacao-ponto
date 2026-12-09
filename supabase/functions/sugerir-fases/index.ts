@@ -15,6 +15,11 @@
 // Os valores de cada pacote são somados pelo código a partir das linhas.
 // A IA só agrupa e dá nomes; nunca escreve o valor de um pacote.
 //
+// Dias de cada pacote (para o cronograma): a IA diz a quantidade que o
+// pacote executa e o serviço parecido da Biblioteca de serviços; o código
+// faz quantidade ÷ rendimento (dias de uma pessoa). Sem quantidade ou sem
+// serviço parecido, fica a estimativa da IA, marcada "estimado".
+//
 // Segredos: ANTHROPIC_API_KEY, ASSISTENTE_TETO_DIA (defeito 50)
 // =======================================================
 
@@ -92,9 +97,31 @@ export function repartirValores(
     return { valores, partidas };
 }
 
-function instrucoes(o: any, fasesExistentes: string[], linhasTexto: string | null) {
+// Dias de trabalho de UMA pessoa para um pacote. Com serviço da Biblioteca e
+// quantidade, é a conta (a parte do trabalho que o pacote leva, quando a
+// linha foi partida em etapas); senão, a estimativa da IA. Fica à parte do
+// resto para poder ser testada.
+export function diasDoPacote(
+    p: { quantidade?: unknown; biblioteca?: unknown; dias_homem?: unknown; parte?: number },
+    biblioteca: { ref: string; rendimento: number }[],
+): { dias_homem: number | null; base: "biblioteca" | "estimado" | null; biblioteca_ref: string | null } {
+    const qtd = Number(p.quantidade);
+    const b = biblioteca.find(x => x.ref === String(p.biblioteca ?? "").trim().toUpperCase());
+    const parte = Number.isFinite(p.parte) && (p.parte as number) > 0 ? Math.min(1, p.parte as number) : 1;
+    if (b && b.rendimento > 0 && Number.isFinite(qtd) && qtd > 0) {
+        const d = Math.round(qtd / b.rendimento * parte * 2) / 2;   // meios dias
+        return { dias_homem: Math.max(0.5, Math.min(d, 2000)), base: "biblioteca", biblioteca_ref: b.ref };
+    }
+    const est = Number(p.dias_homem);
+    if (Number.isFinite(est) && est > 0) {
+        return { dias_homem: Math.max(0.5, Math.min(Math.round(est * 2) / 2, 2000)), base: "estimado", biblioteca_ref: null };
+    }
+    return { dias_homem: null, base: null, biblioteca_ref: null };
+}
+
+function instrucoes(o: any, fasesExistentes: string[], linhasTexto: string | null, bibliotecaTexto: string) {
     const parteLinhas = linhasTexto
-        ? `LINHAS DO ORÇAMENTO (n | descrição | valor sem IVA):
+        ? `LINHAS DO ORÇAMENTO (n | descrição | quantidade e unidade | valor sem IVA):
 ${linhasTexto}
 
 As linhas já estão lidas: NÃO devolvas "linhas".`
@@ -138,7 +165,9 @@ Devolves SEMPRE este JSON, sem texto à volta:
   ${linhasTexto ? "" : `"linhas": [ [n, "descrição curta", valor|null] ],
   `}"fases": [
     { "nome": string,
-      "pacotes": [ { "nome": string, "criterio_fim": string, "linhas": [number], "peso": number } ] }
+      "pacotes": [ { "nome": string, "criterio_fim": string, "linhas": [number], "peso": number,
+                     "quantidade": number|null, "unidade": string|null, "biblioteca": string|null,
+                     "dias_homem": number } ] }
   ],
   "notas": [string]
 }
@@ -188,7 +217,25 @@ pacote que tem a linha toda para si, põe "peso": 100.
 Pensa no peso como quanto do trabalho (mão de obra e material) cada etapa
 leva, não como quanto tempo demora.
 Diz numa nota que a repartição é uma estimativa tua, para o Alcindo a
-confirmar.`;
+confirmar.
+
+DIAS DE CADA PACOTE (para o cronograma)
+BIBLIOTECA DE SERVIÇOS (ref | serviço | unidade | rendimento de uma pessoa por dia):
+${bibliotecaTexto || "(vazia)"}
+
+Para cada pacote:
+- "quantidade" e "unidade": a quantidade que a linha do orçamento indica
+  (ex.: 460 e "m2"). Num pacote que é uma etapa de uma linha partida, põe a
+  quantidade da linha TODA: o código usa o "peso" para tirar a parte da
+  etapa. Se o pacote junta linhas de unidades diferentes ou o orçamento não
+  diz a quantidade, null.
+- "biblioteca": a ref (ex.: "B3") do serviço da Biblioteca que é o mesmo
+  trabalho e tem a mesma unidade, ou null se nenhum é. Não forces: capoto
+  só com capoto, pladur só com pladur.
+- "dias_homem": a tua estimativa de dias de trabalho de UMA pessoa para o
+  pacote todo (ex.: 3 pessoas 4 dias = 12). Dá-a sempre: é o que fica
+  quando não há quantidade ou serviço na Biblioteca. Trabalho de
+  subempreiteiro (redes, caixilharia de fornecedor): os dias dele em obra.`;
 }
 
 Deno.serve(async (req) => {
@@ -235,20 +282,28 @@ Deno.serve(async (req) => {
         .select("id, nome").eq("obra_id", corpo.obra_id).order("ordem");
     const fasesExistentes = (fasesObra || []).map((f: any) => f.nome);
 
+    // Biblioteca de serviços: os rendimentos com que se calculam os dias
+    const { data: bib } = await admin.from("biblioteca_servicos")
+        .select("id, nome, unidade, rendimento_mo").eq("ativo", true).order("ordem").limit(200);
+    const biblioteca = (bib || []).filter((b: any) => Number(b.rendimento_mo) > 0)
+        .map((b: any, i: number) => ({ ref: `B${i + 1}`, id: b.id, nome: texto(b.nome, 80), unidade: texto(b.unidade, 10), rendimento: Number(b.rendimento_mo) }));
+    const bibliotecaTexto = biblioteca.map(b => `${b.ref} | ${b.nome} | ${b.unidade} | ${b.rendimento}`).join("\n");
+
     // ---- Linhas: da app, ou do PDF ----
-    let linhas: { n: number; descricao: string; valor: number | null }[] = [];
+    let linhas: { n: number; descricao: string; valor: number | null; qtd?: string }[] = [];
     let origem: "app" | "pdf" = "app";
     let pdf64: string | null = null;
 
     const { data: cats } = await admin.from("orcamento_categorias")
-        .select("nome, ordem, orcamento_linhas(tipo, descricao, quantidade, preco_unitario, n_pessoas, ordem)")
+        .select("nome, ordem, orcamento_linhas(tipo, descricao, unidade, quantidade, preco_unitario, n_pessoas, ordem)")
         .eq("orcamento_id", orc.id).order("ordem");
     (cats || []).forEach((c: any) => {
         [...(c.orcamento_linhas || [])].sort((a: any, b: any) => (a.ordem ?? 0) - (b.ordem ?? 0)).forEach((l: any) => {
             // Mesma conta que criarServicosDoOrcamento (admin.js)
             const v = Number(l.quantidade || 0) * Number(l.preco_unitario || 0)
                 * (l.tipo === "mao_obra" ? (Number(l.n_pessoas) || 1) : 1);
-            linhas.push({ n: linhas.length + 1, descricao: texto(`${c.nome}: ${l.descricao || ""}`, 140), valor: arred2(v) });
+            linhas.push({ n: linhas.length + 1, descricao: texto(`${c.nome}: ${l.descricao || ""}`, 140), valor: arred2(v),
+                qtd: l.quantidade != null ? `${Number(l.quantidade)} ${texto(l.unidade, 10)}`.trim() : "" });
         });
     });
 
@@ -276,7 +331,7 @@ Deno.serve(async (req) => {
     }
 
     const linhasTexto = origem === "app"
-        ? linhas.map(l => `${l.n} | ${l.descricao} | ${l.valor}`).join("\n") : null;
+        ? linhas.map(l => `${l.n} | ${l.descricao} | ${l.qtd || "-"} | ${l.valor}`).join("\n") : null;
 
     // ---- IA ----
     let d: any = null, erro: string | null = null, tokIn = 0, tokOut = 0;
@@ -295,7 +350,7 @@ Deno.serve(async (req) => {
             body: JSON.stringify({
                 model: MODELO,
                 max_tokens: MAX_SAIDA,
-                system: instrucoes(orc, fasesExistentes, linhasTexto),
+                system: instrucoes(orc, fasesExistentes, linhasTexto, bibliotecaTexto),
                 messages: [{ role: "user", content: conteudo }],
             }),
         });
@@ -376,6 +431,8 @@ Deno.serve(async (req) => {
                 ns,
                 // Sem peso, ou com peso disparatado, vale o mesmo que os irmãos
                 peso: Number.isFinite(peso) && peso > 0 ? peso : 1,
+                quantidade: p?.quantidade, unidade: texto(p?.unidade, 10) || null,
+                biblioteca: p?.biblioteca, dias_ia: p?.dias_homem,
             };
         }).filter(Boolean) as any[],
     })).filter((f: any) => f.nome && f.pacotes.length);
@@ -385,6 +442,18 @@ Deno.serve(async (req) => {
     const { valores, partidas } = repartirValores(todos, n => porN.get(n)!.valor || 0);
     todos.forEach((p: any, i: number) => (p.valor = valores[i]));
 
+    // Dias: a parte de um pacote numa linha partida é o seu peso sobre a soma
+    // dos pesos dos pacotes que partilham essa linha (a primeira linha dele)
+    const pesoLinha = new Map<number, number>();
+    todos.forEach((p: any) => p.ns.forEach((n: number) => pesoLinha.set(n, (pesoLinha.get(n) || 0) + p.peso)));
+    todos.forEach((p: any) => {
+        const d = diasDoPacote({ quantidade: p.quantidade, biblioteca: p.biblioteca, dias_homem: p.dias_ia,
+            parte: p.peso / (pesoLinha.get(p.ns[0]) || p.peso) }, biblioteca);
+        p.dias_homem = d.dias_homem;
+        p.base_dias = d.base;
+        p.biblioteca = d.biblioteca_ref ? biblioteca.find(b => b.ref === d.biblioteca_ref) : null;
+    });
+
     const fases = cruas.map((f: any) => {
         const existente = (fasesObra || []).find((x: any) => x.nome.trim().toLowerCase() === f.nome.toLowerCase());
         return {
@@ -392,6 +461,10 @@ Deno.serve(async (req) => {
             fase_id: existente?.id || null,
             pacotes: f.pacotes.map((p: any) => ({
                 nome: p.nome, criterio_fim: p.criterio_fim, linhas: p.ns, valor: p.valor,
+                dias_homem: p.dias_homem, base_dias: p.base_dias,
+                quantidade: Number.isFinite(Number(p.quantidade)) && Number(p.quantidade) > 0 ? Number(p.quantidade) : null,
+                unidade: p.unidade,
+                biblioteca_servico_id: p.biblioteca?.id || null, biblioteca_nome: p.biblioteca?.nome || null,
             })),
         };
     });
