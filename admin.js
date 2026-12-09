@@ -396,6 +396,13 @@ function mostrarContas(id) {
     document.body.appendChild(m);
 }
 
+// Taxa de IVA do orçamento: 0 % (isenção, autoliquidação) é uma taxa válida; só
+// o campo vazio ou inválido volta aos 23 %
+function taxaIvaOrc(v) {
+    const n = v === "" || v == null ? NaN : Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : 23;
+}
+
 // Orçamento sem IVA; nos importados de PDF pode faltar o total sem IVA
 function orcSemIva(o) {
     const sem = Number(o.total_sem_iva || 0);
@@ -9296,7 +9303,7 @@ async function abrirModalOrcamento(id = null) {
         document.getElementById('orcNumero').value    = o.numero || '';
         document.getElementById('orcData').value      = o.data || '';
         document.getElementById('orcValidade').value  = o.validade || '';
-        document.getElementById('orcIva').value       = o.taxa_iva || 23;
+        document.getElementById('orcIva').value       = taxaIvaOrc(o.taxa_iva);
         document.getElementById('orcObra').value      = o.obra_id || '';
         document.getElementById('orcObraDesc').value  = o.obra_descricao || '';
         document.getElementById('orcClienteNome').value   = o.cliente_nome || '';
@@ -9511,7 +9518,7 @@ function actualizarTotaisOrc() {
     });
 
     const semIva  = maoObra + materiais + outros;
-    const iva     = semIva * (parseFloat(document.getElementById('orcIva')?.value || 23) / 100);
+    const iva     = semIva * (taxaIvaOrc(document.getElementById('orcIva')?.value) / 100);
     const comIva  = semIva + iva;
 
     const fmt = v => v.toFixed(2) + ' €';
@@ -9566,7 +9573,7 @@ async function guardarOrcamento(estado = 'rascunho') {
         else outros+=t;
     });
     const semIva = maoObra+materiais+outros;
-    const ivaP   = parseFloat(document.getElementById('orcIva').value)||23;
+    const ivaP   = taxaIvaOrc(document.getElementById('orcIva').value);
     const totalI = semIva*(ivaP/100);
     const comIva = semIva+totalI;
 
@@ -9726,7 +9733,7 @@ async function exportarPDFOrcamento(id) {
     if (!o) { win.close(); return; }
 
     const fmt  = v => Number(v||0).toFixed(2);
-    const ivaP = Number(o.taxa_iva||23);
+    const ivaP = taxaIvaOrc(o.taxa_iva);
 
     // Recalcular subtotais a partir das linhas (inclui nº de pessoas na M.O.)
     let pdfMaoObra = 0, pdfMateriais = 0, pdfOutros = 0;
