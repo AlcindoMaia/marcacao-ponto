@@ -451,7 +451,11 @@ async function aprovarCronograma() {
         msgAndamento(`Cronograma aprovado: entrega a ${dataAnd(previa.fim)}. O cliente vê as datas das fases visíveis.`);
     } catch (e) {
         console.error("aprovarCronograma:", e);
-        msg("Não foi possível gravar: " + e.message);
+        // São várias gravações seguidas, sem transacção: a meio do caminho já
+        // há pacotes com datas novas. Aprovar outra vez escreve as mesmas
+        // datas por cima e acaba o trabalho — por isso o caminho é esse, e não
+        // deixar o Alcindo a pensar que não ficou nada gravado.
+        msg("Não foi possível gravar tudo (" + e.message + "). Parte das datas pode já estar gravada: carrega outra vez em «Aprovar cronograma» para terminar.");
         if (btn) { btn.disabled = false; btn.textContent = "Aprovar cronograma"; }
     }
 }
@@ -463,7 +467,14 @@ async function empurrarCronogramaObra(ancora, dias) {
     const res = await Promise.all(mud.map(m => SB.from("obra_servicos")
         .update({ data_inicio_prevista: m.inicio, data_fim_prevista: m.fim }).eq("id", m.id)));
     const e1 = res.find(r => r.error)?.error;
-    if (e1) return msgAndamento("Não foi possível empurrar: " + e1.message, "err");
+    if (e1) {
+        // Empurrar SOMA dias às datas que lá estão: repetir às cegas mexia
+        // duas vezes nos pacotes que já andaram. O ecrã passa a mostrar o que
+        // ficou mesmo gravado, em vez das datas antigas.
+        await carregarPainelAndamento();
+        return msgAndamento("Não foi possível empurrar tudo (" + e1.message
+            + "). Parte dos pacotes pode já ter andado: confere as datas antes de repetir, senão andam duas vezes.", "err");
+    }
     // As fases tiram as datas de todos os pacotes, já com as novas
     const novas = Object.fromEntries(mud.map(m => [m.id, m]));
     const todos = _crono.pacotes.map(p => ({ fase_id: p.fase_id, inicio: novas[p.id]?.inicio ?? p.data_inicio_prevista, fim: novas[p.id]?.fim ?? p.data_fim_prevista }));

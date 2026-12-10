@@ -259,9 +259,11 @@ function abrirTab(nome, sub) {
         else initFuncionarios();
     }
     if (nome === "inventario") {
-        initInventario();
+        // O initInventario só liga os onclick das subtabs depois do primeiro
+        // await: clicar antes disso não faz nada e o ecrã fica nos Artigos
+        const pronto = initInventario();
         if (sub === "movimentos") abrirSubTabMovimentos();
-        else if (sub === "precos") document.querySelector('.inv-subtab[data-invtab="precos"]')?.click();
+        else if (sub === "precos") pronto.then(() => document.querySelector('.inv-subtab[data-invtab="precos"]')?.click());
         else guardarSitio({ sub: document.querySelector(".inv-subtab.active")?.dataset.invtab || null });
     }
     if (nome === "obras") {
