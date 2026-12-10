@@ -37,3 +37,26 @@ test("novo auto às 00:30 de Lisboa tem a data de hoje, não a de ontem", () => 
         novoAuto();`, ctx);
     assert.equal(vm.runInContext("_autoEmEdicao.data", ctx), "2026-07-11");
 });
+
+test("dois autos (50% e 100%) somam o valor do serviço, sem cêntimo a mais", () => {
+    const ctx = contexto();
+    const r = vm.runInContext(`[valorAutoServico(33.33, 50, 0), valorAutoServico(33.33, 100, 50)]`, ctx);
+    assert.equal(Math.round((r[0] + r[1]) * 100), 3333);
+});
+
+test("plano apagado (null) quer dizer sem plano; coluna em falta usa o habitual", () => {
+    const ctx = contexto();
+    vm.runInContext(`desenharAndamento = () => {};
+        _painelObraActual = { plano_pagamentos: null };
+        _andamento = { autos: [], servicos: [{ id: "s1", valor_orcamento: 100 }] };
+        novoAuto();`, ctx);
+    assert.equal(vm.runInContext("_autoEmEdicao.pct.s1", ctx), 0);
+    assert.equal(vm.runInContext("(_painelObraActual = {}, planoDaObra())", ctx), "50/30/20");
+});
+
+test("foto tirada às 00:30 de Lisboa conta no dia de Lisboa, não no dia UTC anterior", () => {
+    const ctx = contexto();
+    vm.runInContext(`_andamento = { registos: [], tarefas: [], diario: [],
+        fotos: [{ id: "f1", created_at: "2026-07-10T23:30:00.123+00:00" }] };`, ctx);
+    assert.equal(vm.runInContext("diasDoDiario()[0].data", ctx), "2026-07-11");
+});
