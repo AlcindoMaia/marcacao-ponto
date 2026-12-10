@@ -60,6 +60,12 @@ function planoAcumulado(txt) {
 const eurAnd = v => Number(v || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
 const dataAnd = d => d ? d.split("-").reverse().join("/") : "";
 const arred2 = v => Math.round(Number(v || 0) * 100) / 100;
+// O que um auto cobra de um serviço: o acumulado até esta % menos o acumulado
+// até à anterior, cada um arredondado ao cêntimo. Assim os autos somam sempre
+// o valor do serviço, sem cêntimos a mais ou a menos.
+const valorAutoServico = (valor, pct, ant) => arred2(arred2(Number(valor || 0) * pct / 100) - arred2(Number(valor || 0) * ant / 100));
+// Sem plano gravado (null) é "sem plano"; só a coluna em falta (SQL por correr) usa o habitual
+const planoDaObra = () => _painelObraActual.plano_pagamentos === undefined ? "50/30/20" : (_painelObraActual.plano_pagamentos || "");
 
 function msgAndamento(texto, tipo = "ok") {
     const el = document.getElementById("andamentoMsg");
@@ -441,7 +447,7 @@ function htmlAutos() {
         return titulo + `<div style="font-size:13px;opacity:.7">Os autos medem os serviços da obra. Esta obra ainda não tem serviços: aceita o orçamento ou cria os serviços em ✏️ Editar obra › Serviços.</div>`;
     }
 
-    const plano = _painelObraActual.plano_pagamentos ?? "50/30/20";
+    const plano = planoDaObra();
     const linhaPlano = `<div style="font-size:12px;margin-bottom:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <span style="opacity:.7">Plano de pagamentos:</span>
         <input id="planoPag" value="${esc(plano)}" placeholder="ex.: 50/30/20" style="width:120px;padding:4px 8px;font-size:12px"
@@ -501,7 +507,7 @@ function novoAuto() {
     const numero = (ultimo?.numero || 0) + 1;
     const ant = pctAnteriores(numero);
     // Com plano, o auto começa na % acumulada da prestação correspondente
-    const prest = planoAcumulado(_painelObraActual.plano_pagamentos ?? "50/30/20")[numero - 1];
+    const prest = planoAcumulado(planoDaObra())[numero - 1];
     _autoEmEdicao = {
         id: null, numero, data: hojeISO(), estado: "rascunho",
         taxa_iva: ultimo ? Number(ultimo.taxa_iva) : 23, notas: "",
@@ -586,7 +592,7 @@ function recalcularAuto() {
         const s = _andamento.servicos.find(x => x.id === tr.dataset.serv);
         const pct = Math.min(100, Math.max(0, Number(tr.querySelector(".auto-pct").value) || 0));
         _autoEmEdicao.pct[s.id] = pct;
-        const valor = arred2(Number(s.valor_orcamento || 0) * (pct - (ant[s.id] || 0)) / 100);
+        const valor = valorAutoServico(s.valor_orcamento, pct, ant[s.id] || 0);
         base += valor;
         const td = tr.querySelector(".auto-valor");
         td.textContent = eurAnd(valor);
@@ -609,7 +615,7 @@ async function gravarAuto() {
     const linhas = _andamento.servicos
         .filter(s => (a.pct[s.id] || 0) > 0)
         .map(s => ({ obra_servico_id: s.id, percentagem: a.pct[s.id],
-            valor: arred2(Number(s.valor_orcamento || 0) * (a.pct[s.id] - (ant[s.id] || 0)) / 100) }));
+            valor: valorAutoServico(s.valor_orcamento, a.pct[s.id], ant[s.id] || 0) }));
     if (!linhas.some(l => l.valor !== 0)) return msgAndamento("Este auto não acrescenta nada aos anteriores.", "err");
 
     const dados = {
@@ -669,7 +675,7 @@ function diasDoDiario() {
         if (r.observacoes) d.obs.push(r.observacoes);
     });
     _andamento.tarefas.forEach(t => dia(t.data_prevista).tarefas.push(t));
-    _andamento.fotos.forEach(f => dia(f.created_at.slice(0, 10)).fotos.push(f));
+    _andamento.fotos.forEach(f => dia(new Date(f.created_at).toLocaleDateString("sv-SE", { timeZone: "Europe/Lisbon" })).fotos.push(f));
     _andamento.diario.forEach(n => { dia(n.data).nota = n; });
     return Object.values(dias).sort((a, b) => b.data.localeCompare(a.data));
 }
