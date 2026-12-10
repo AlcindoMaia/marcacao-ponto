@@ -1156,8 +1156,11 @@ async function aceitarSugestaoFases() {
                     const { error: eMov } = await SB.from(t).update({ obra_servico_id: alvo }).in("obra_servico_id", ids);
                     if (eMov) {
                         // Volta tudo ao pacote antigo antes de tirar os novos
-                        await SB.from("registo_servicos").update({ obra_servico_id: ids[0] }).eq("obra_servico_id", alvo);
-                        await SB.from("movimento_servicos").update({ obra_servico_id: ids[0] }).eq("obra_servico_id", alvo);
+                        const volta = await Promise.all(["registo_servicos", "movimento_servicos"].map(x =>
+                            SB.from(x).update({ obra_servico_id: ids[0] }).eq("obra_servico_id", alvo)));
+                        const eVolta = volta.find(r => r.error)?.error;
+                        if (eVolta) throw new Error("não foi possível passar as horas e faturas (" + eMov.message
+                            + ") nem devolvê-las (" + eVolta.message + "). Ficaram os pacotes novos e os antigos: avisa o Claude.");
                         await desfazer();
                         throw new Error("não foi possível passar as horas e faturas: " + eMov.message);
                     }
@@ -1166,6 +1169,19 @@ async function aceitarSugestaoFases() {
             if (ids.length) {
                 const { error: eDel } = await SB.from("obra_servicos").delete().in("id", ids);
                 if (eDel) {
+                    // As horas e faturas que passaram para o pacote novo voltam
+                    // ao antigo ANTES de se apagarem os novos: apagar um pacote
+                    // leva consigo o que lhe está ligado
+                    if (destino) {
+                        const volta = await Promise.all(["registo_servicos", "movimento_servicos"].map(t =>
+                            SB.from(t).update({ obra_servico_id: ids[0] }).in("obra_servico_id", novosIds)));
+                        const eVolta = volta.find(r => r.error)?.error;
+                        if (eVolta) {
+                            // Na dúvida não se apaga nada: fica o valor a dobrar, mas sem perder horas
+                            throw new Error("não foi possível tirar os pacotes antigos (" + eDel.message
+                                + ") nem devolver-lhes as horas (" + eVolta.message + "). Ficaram os pacotes novos e os antigos: avisa o Claude.");
+                        }
+                    }
                     // Não deixa a obra com o valor a dobrar
                     await SB.from("obra_servicos").delete().in("id", novosIds);
                     throw new Error("não foi possível tirar os pacotes antigos: " + eDel.message);
