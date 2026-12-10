@@ -782,6 +782,10 @@ body.dark label { color: rgba(255,255,255,.45); }
                        background:rgba(181,136,99,.3); color:#7a5a12; }
 .plan-cartao .plan-avatar-resp { background:var(--primary); color:#fff; }
 .plan-cartao.plan-a-arrastar { opacity:.4; }
+/* Cronograma: tarefa proposta (a tracejado até ser aprovada) e fase do pacote */
+.plan-cartao.plan-proposta { border:1px dashed var(--primary); border-left:3px dashed var(--primary); opacity:.85; }
+.plan-cartao .plan-fase { display:inline-block; margin-top:3px; padding:1px 7px; border-radius:99px;
+                       background:rgba(181,136,99,.18); color:var(--primary); font-size:.65rem; }
 /* Telemóvel: cartão a seguir o dedo depois de o segurar */
 .plan-cartao         { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
 .plan-fantasma       { position:fixed; z-index:9999; pointer-events:none; margin:0;

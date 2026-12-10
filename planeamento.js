@@ -106,18 +106,22 @@ async function carregarPlaneamento() {
 
     const pedidoReunioes = planCarregarReunioes(de, ate);
     const pedidoFeriados = carregarFeriados(dias[0].getFullYear(), dias[6].getFullYear());
-    const { data, error } = await SB.from("tarefas")
-        .select(`
+    const campos = `
             id, descricao, notas, data_prevista, hora_inicio, duracao_horas,
             duracao_real_horas, ordem,
             estado, usar_morada_obra, morada, latitude, longitude, obra_id,
             obras ( nome, codigo, morada, latitude, longitude ),
-            tarefa_funcionarios ( funcionario_id, responsavel )
-        `)
+            tarefa_funcionarios ( funcionario_id, responsavel )`;
+    // Com o cronograma.sql: a tarefa sabe de que pacote (e fase) vem e se é
+    // só uma proposta do cronograma. Sem ele, lê-se como antes.
+    const pedirTarefas = extra => SB.from("tarefas")
+        .select(campos + extra)
         .gte("data_prevista", de)
         .lte("data_prevista", ate)
         .order("ordem", { ascending: true })
         .order("hora_inicio", { ascending: true, nullsFirst: true });
+    let { data, error } = await pedirTarefas(", proposta, obra_servico_id, obra_servicos ( nome, obra_fases ( nome ) )");
+    if (error) ({ data, error } = await pedirTarefas(""));
     const reunioes = await pedidoReunioes;
     await pedidoFeriados;
 
@@ -235,8 +239,35 @@ function desenharGrelha() {
     html += "</tr></tbody>";
 
     tabela.innerHTML = html;
+    planDesenharPropostas();
     ligarEventosGrelha();
     planRolarParaHoje(dias);
+}
+
+// Tarefas propostas pelo cronograma da obra (cronograma.js) nesta semana:
+// um aviso por cima do quadro para as aprovar todas de uma vez
+function planDesenharPropostas() {
+    const el = document.getElementById("planPropostas");
+    if (!el) return;
+    const prop = _planTarefas.filter(t => t.proposta);
+    if (!prop.length) { el.style.display = "none"; el.innerHTML = ""; return; }
+    const obras = [...new Set(prop.map(t => t.obras ? (t.obras.codigo || t.obras.nome) : ""))].filter(Boolean);
+    el.style.display = "";
+    el.innerHTML = `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div style="font-size:13px;flex:1 1 280px"><b>Do cronograma${obras.length ? " (" + esc(obras.join(", ")) + ")" : ""}:</b>
+            ${prop.length} tarefa${prop.length > 1 ? "s" : ""} proposta${prop.length > 1 ? "s" : ""} nesta semana, a tracejado. Põe as pessoas e aprova.</div>
+        <button class="btn-primary" style="font-size:12px" onclick="planAprovarPropostas()">Aprovar as ${prop.length}</button>
+    </div>`;
+}
+
+async function planAprovarPropostas() {
+    const ids = _planTarefas.filter(t => t.proposta).map(t => t.id);
+    if (!ids.length) return;
+    const semGente = _planTarefas.filter(t => t.proposta && !(t.tarefa_funcionarios || []).length).length;
+    if (semGente && !confirm(`${semGente} destas tarefas ainda não têm ninguém. Aprovar na mesma?`)) return;
+    const { error } = await SB.from("tarefas").update({ proposta: false }).in("id", ids);
+    if (error) { alert("Não foi possível aprovar: " + error.message); return; }
+    carregarPlaneamento();
 }
 
 // No telemóvel vê-se um dia de cada vez: ao abrir uma semana, o quadro
@@ -281,10 +312,14 @@ function colunaHtml(dataStr, tarefas, reunioes = []) {
             return `<span class="plan-avatar ${tf.responsavel ? "plan-avatar-resp" : ""}"
                           title="${esc(nome)}${tf.responsavel ? " (responsável)" : ""}">${esc(planIniciais(nome))}</span>`;
         }).join("");
-        return `<div class="plan-cartao plan-estado-${t.estado}"
-                     draggable="${PLAN_SO_TOQUE.matches ? "false" : "true"}" data-id="${t.id}">
+        // Do cronograma: a fase do pacote numa etiqueta; a tracejado se for só proposta
+        const fase = t.obra_servicos?.obra_fases?.nome;
+        return `<div class="plan-cartao plan-estado-${t.estado}${t.proposta ? " plan-proposta" : ""}"
+                     draggable="${PLAN_SO_TOQUE.matches ? "false" : "true"}" data-id="${t.id}"
+                     ${t.proposta ? `title="Proposta do cronograma: abre e guarda para a aprovar, ou aprova as da semana lá em cima"` : ""}>
                     <strong>${esc(t.descricao)}</strong>
                     <span>${esc(obra)}</span>
+                    ${fase ? `<span class="plan-fase" title="Fase da obra">${esc(fase)}</span>` : ""}
                     <div class="plan-cartao-rodape">
                         <span>${chuva}${hora}${Number(t.duracao_horas)}h${real}</span>
                         <div class="plan-avatares">${iniciais}</div>
@@ -703,6 +738,9 @@ async function _guardarTarefa() {
     }
 
     let tarefaId = _planEditId;
+
+    // Guardar uma proposta do cronograma é aprová-la
+    if (anterior?.proposta) payload.proposta = false;
 
     if (tarefaId) {
         const { error } = await SB.from("tarefas").update(payload).eq("id", tarefaId);

@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="Maia">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 <link rel="stylesheet" href="telemovel.css?v=8">
 <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
 
@@ -408,6 +408,10 @@ document.getElementById("btnLogin").addEventListener("click", function () {
             style="background:none;border:none;border-bottom:2px solid transparent;color:var(--text-muted);padding:8px 16px;cursor:pointer;font-size:13px;font-weight:600;font-family:var(--font-title);">
             📋 MOVIMENTOS
         </button>
+        <button class="inv-subtab" data-invtab="precos"
+            style="background:none;border:none;border-bottom:2px solid transparent;color:var(--text-muted);padding:8px 16px;cursor:pointer;font-size:13px;font-weight:600;font-family:var(--font-title);">
+            💶 PREÇOS DE COMPRA
+        </button>
     </div>
 
     <!-- SUB-TAB: ARTIGOS -->
@@ -486,6 +490,56 @@ document.getElementById("btnLogin").addEventListener("click", function () {
         </div>
 
     </div><!-- fim invTab-movimentos -->
+
+    <!-- SUB-TAB: PREÇOS DE COMPRA -->
+    <div id="invTab-precos" class="inv-subtab-content" style="display:none">
+
+        <div class="barra-filtros">
+            <input id="pcPesquisa" type="search" placeholder="🔍 Material ou fornecedor" class="filtro-largo">
+            <select id="pcFiltroForn" title="Fornecedor">
+                <option value="">Fornecedor: todos</option>
+            </select>
+            <select id="pcFiltroTipo" title="Tipo de compra">
+                <option value="materiais">Materiais</option>
+                <option value="combustiveis">Combustíveis</option>
+                <option value="tudo">Tudo</option>
+            </select>
+            <select id="pcFiltroEstado" title="Variação">
+                <option value="">Subiu, manteve ou desceu</option>
+                <option value="subiu">Só os que subiram</option>
+                <option value="manteve">Só os que mantiveram</option>
+                <option value="desceu">Só os que desceram</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap">
+                <input id="pcSoRepetidos" type="checkbox" checked> Só comprados mais de uma vez
+            </label>
+            <button id="btnPcExcel" class="btn-icone" title="Descarregar Excel" aria-label="Descarregar Excel" onclick="exportarPrecosCompraExcel()">📥</button>
+        </div>
+
+        <div id="pcResumo" style="font-size:13px;margin:4px 2px 10px"></div>
+
+        <div class="card" style="overflow-x:auto">
+            <table id="tabelaPrecosCompra" class="display cartao-compacto">
+                <thead>
+                    <tr>
+                        <th>Material</th>
+                        <th style="text-align:center">Compras</th>
+                        <th style="text-align:right">Primeira</th>
+                        <th style="text-align:right">Última</th>
+                        <th style="text-align:right">Desde a 1.ª</th>
+                        <th style="text-align:right">Vs. anterior</th>
+                        <th style="text-align:right">Mín – Máx</th>
+                    </tr>
+                </thead>
+                <tbody id="pcCorpo"></tbody>
+            </table>
+        </div>
+        <div style="font-size:11px;opacity:.6;margin:8px 2px">
+            Preço por unidade sem IVA e já com desconto, tirado das linhas das faturas lidas. Toca numa linha para ver todas as compras.
+            O mesmo material só se junta entre fornecedores diferentes quando a linha está ligada a um artigo do Stock (📦).
+        </div>
+
+    </div><!-- fim invTab-precos -->
 
 </div>
 
@@ -1300,6 +1354,8 @@ document.getElementById("btnLogin").addEventListener("click", function () {
 
     <div class="card" id="planTresSemanas" style="display:none;margin-bottom:14px"></div>
 
+    <div class="card" id="planPropostas" style="display:none;margin-bottom:14px;border:1px dashed var(--primary)"></div>
+
     <div class="card plan-quadro" id="planQuadro" style="overflow-x:auto">
         <table id="planGrelha" class="plan-grelha sem-cartoes"></table>
     </div>
@@ -2000,16 +2056,18 @@ document.getElementById("btnLogin").addEventListener("click", function () {
 <script src="leitor-qr.js"></script>
 <script src="dados-publicos.js?v=2"></script>
 <script src="fotos.js?v=2"></script>
-<script src="planeamento.js?v=5"></script>
+<script src="planeamento.js?v=6"></script>
 <script src="tres-semanas.js?v=2"></script>
 <script src="cotacoes.js?v=4"></script>
 <script src="voz.js?v=1"></script>
-<script src="andamento.js?v=15"></script>
+<script src="andamento.js?v=17"></script>
+<script src="cronograma.js?v=1"></script>
 <script src="obra-entrega.js?v=3"></script>
 <script src="rh.js?v=11"></script>
 <script src="excel.js?v=1"></script>
 <script src="calculadoras.js?v=1"></script>
-<script src="admin.js?v=64"></script>
+<script src="precos-compra.js?v=1"></script>
+<script src="admin.js?v=65"></script>
 <script src="push.js?v=3"></script>
 <script src="telemovel.js?v=5"></script>
 

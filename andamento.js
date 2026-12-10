@@ -93,8 +93,13 @@ async function carregarPainelAndamento() {
         SB.from("obra_diario").select("*").eq("obra_id", obraId).gte("data", desde),
         SB.from("registos_admin").select("data, horas, observacoes, funcionarios(nome)")
             .eq("obra_id", obraId).eq("tipo", "presenca").gte("data", desde).lte("data", hoje),
-        SB.from("tarefas").select("data_prevista, descricao, estado")
-            .eq("obra_id", obraId).gte("data_prevista", desde).lte("data_prevista", hoje).neq("estado", "cancelada"),
+        // As propostas do cronograma ainda por aprovar não entram no diário (o cliente vê-o)
+        (async () => {
+            const q = c => SB.from("tarefas").select(c)
+                .eq("obra_id", obraId).gte("data_prevista", desde).lte("data_prevista", hoje).neq("estado", "cancelada");
+            const r = await q("data_prevista, descricao, estado, proposta");
+            return r.error ? q("data_prevista, descricao, estado") : { ...r, data: (r.data || []).filter(t => !t.proposta) };
+        })(),
         SB.from("obra_documentos").select("id, nome_ficheiro, mime, created_at")
             .eq("obra_id", obraId).eq("tipo", "foto").gte("created_at", desde),
         SB.from("obras").select("mostrar_contas_cliente").eq("id", obraId).maybeSingle(),
@@ -116,6 +121,10 @@ async function carregarPainelAndamento() {
         contasCliente: contasRes.error ? null : !!contasRes.data?.mostrar_contas_cliente,
         orcsAceites: orcsRes.data || [], comFaseId: !servRes0.error,
         pubs: pubsRes.error ? [] : (pubsRes.data || []) };
+    // Cronograma e curva ABC (cronograma.js)
+    if (typeof carregarCronograma === "function") {
+        try { await carregarCronograma(obraId); } catch (e) { console.warn("carregarCronograma", e); }
+    }
     // Trabalhos a mais e remates (obra-entrega.js)
     if (typeof carregarEntrega === "function") {
         try { await carregarEntrega(obraId); } catch (e) { console.warn("carregarEntrega", e); }
@@ -131,6 +140,7 @@ function desenharAndamento() {
         <div id="andamentoMsg" style="font-size:12px;min-height:16px;margin:4px 0"></div>
         ${htmlPublicacoesEquipa()}
         <div class="card" style="margin:0 0 14px">${htmlFases()}</div>
+        ${(h => h ? `<div class="card" style="margin:0 0 14px">${h}</div>` : "")(typeof htmlCronograma === "function" ? htmlCronograma() : "")}
         <div class="card" style="margin:0 0 14px">${_autoEmEdicao ? htmlEditorAuto() : htmlAutos()}</div>
         <div class="card" style="margin:0">${htmlDiario()}</div>
         ${typeof htmlCartoesEntrega === "function" ? htmlCartoesEntrega() : ""}`;
@@ -867,7 +877,11 @@ async function pedirSugestaoFases(obra, orcId) {
         _sugFases = {
             obraId: obra.id, orcamento: j.orcamento, linhas: j.linhas || [], avisos: j.avisos || [], notas: j.notas || [],
             fases: (j.fases || []).map(f => ({ nome: f.nome, fase_id: f.fase_id || null,
-                pacotes: (f.pacotes || []).map(p => ({ nome: p.nome, criterio_fim: p.criterio_fim || "", valor: Number(p.valor || 0), linhas: p.linhas || [] })) })),
+                pacotes: (f.pacotes || []).map(p => ({ nome: p.nome, criterio_fim: p.criterio_fim || "", valor: Number(p.valor || 0), linhas: p.linhas || [],
+                    // Dias de uma pessoa (para o cronograma) e de onde vêm
+                    dias_homem: p.dias_homem != null ? Number(p.dias_homem) : null, base_dias: p.base_dias || null,
+                    quantidade: p.quantidade ?? null, unidade: p.unidade || null,
+                    biblioteca_servico_id: p.biblioteca_servico_id || null, biblioteca_nome: p.biblioteca_nome || null })) })),
         };
         desenharSugestaoFases();
     } catch (e) {
@@ -946,6 +960,15 @@ function desenharSugestaoFases() {
                         onchange="desenharSugestaoFases()" style="font-size:12px;width:90px;text-align:right">
                     <input value="${esc(p.criterio_fim)}" maxlength="200" placeholder="Terminado quando…" oninput="_sugFases.fases[${i}].pacotes[${j}].criterio_fim=this.value" style="font-size:12px;opacity:.85">
                     <select style="font-size:12px;width:auto;max-width:170px" title="Mudar de fase" onchange="moverPacoteSugerido(${i},${j},Number(this.value))">${opcoesFase(i)}</select>
+                    <div style="grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px">
+                        <label style="display:flex;align-items:center;gap:4px;opacity:.8">Dias de 1 pessoa
+                            <input type="number" step="0.5" min="0" value="${p.dias_homem ?? ""}" placeholder="?"
+                                title="Dias de trabalho de uma pessoa para este pacote. O cronograma divide pelas pessoas da equipa."
+                                oninput="sugDiasPacote(${i},${j},this.value)" style="font-size:12px;width:64px;text-align:right">
+                        </label>
+                        ${htmlBaseDias(p.base_dias, p.base_dias === "biblioteca" && p.quantidade && p.biblioteca_nome
+                            ? `${p.quantidade} ${p.unidade || ""} · ${p.biblioteca_nome}` : "")}
+                    </div>
                     <div style="grid-column:1/-1;font-size:11px;opacity:.45">${p.linhas.map(textoLinha).filter(Boolean).join(" · ")}</div>
                 </div>`).join("")}
             </div>
@@ -961,11 +984,37 @@ function desenharSugestaoFases() {
         <div style="font-size:12px;opacity:.6;margin:8px 0 12px">Muda os nomes, passa pacotes de uma fase para outra com a lista, tira fases com ✕. Nada fica gravado até carregares em Aceitar.
             Os pacotes deste orçamento que já estão na obra são trocados por estes.</div>
         ${blocos || `<div style="opacity:.6">O assistente não propôs nenhuma fase.</div>`}
+        ${s.ligacoes ? `<div style="margin-top:10px;padding:10px;border-radius:8px;background:rgba(224,176,122,.1);font-size:12px">
+            O pacote que a obra tinha já tem ${[s.ligacoes.horas ? `${s.ligacoes.horas} registo(s) de horas` : "", s.ligacoes.faturas ? `${s.ligacoes.faturas} fatura(s) ligada(s)` : ""].filter(Boolean).join(" e ")}.
+            Para não se perderem, passam para o pacote novo que escolheres:
+            <select style="font-size:12px;margin-top:6px;width:100%" onchange="_sugFases.destinoLigados=this.value">
+                ${s.fases.map((f, i) => f.pacotes.map((p, j) => `<option value="${i}:${j}"${s.destinoLigados === `${i}:${j}` ? " selected" : ""}>${esc(f.nome)} › ${esc(p.nome)}</option>`).join("")).join("")}
+            </select>
+        </div>` : ""}
         <div id="sugFasesMsg" style="font-size:12px;color:#e09486;min-height:16px;margin-top:6px"></div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
             <button class="btn-secondary" onclick="fecharSugestaoFases()">Agora não</button>
-            <button class="btn-primary" id="btnAceitarSugFases" onclick="aceitarSugestaoFases()"${s.fases.length ? "" : " disabled"}>✓ Aceitar</button>
+            <button class="btn-primary" id="btnAceitarSugFases" onclick="aceitarSugestaoFases()"${s.fases.length ? "" : " disabled"}>${s.ligacoes ? "✓ Aceitar e passar" : "✓ Aceitar"}</button>
         </div>`;
+}
+
+// Etiqueta de onde vêm os dias de um pacote (também no cronograma.js)
+function htmlBaseDias(base, dica = "") {
+    const B = {
+        biblioteca: ["Biblioteca", "rgba(96,165,250,.16)", "#bfd6ea", "Quantidade do orçamento ÷ rendimento da Biblioteca de serviços"],
+        estimado:   ["estimado",   "rgba(224,176,122,.18)", "#e0b07a", "Estimativa do assistente: sem quantidade ou sem serviço parecido na Biblioteca. Confirma."],
+        manual:     ["à mão",      "rgba(255,255,255,.08)", "inherit", "Dias escritos à mão"],
+    }[base];
+    if (!B) return "";
+    return `<span title="${esc(dica ? dica + " — " + B[3] : B[3])}" style="font-size:11px;padding:1px 7px;border-radius:99px;background:${B[1]};color:${B[2]};white-space:nowrap">${B[0]}</span>`;
+}
+
+function sugDiasPacote(i, j, v) {
+    const p = _sugFases?.fases[i]?.pacotes[j];
+    if (!p) return;
+    const n = Number(String(v).replace(",", "."));
+    p.dias_homem = v === "" || !Number.isFinite(n) || n < 0 ? null : n;
+    p.base_dias = p.dias_homem == null ? null : "manual";
 }
 
 function moverFaseSugerida(i, dir) {
@@ -1014,20 +1063,35 @@ async function aceitarSugestaoFases() {
             .select("id, extra, percentagem, concluido").eq("orcamento_id", orcId);
         if (eAnt) throw new Error(eAnt.message);
         const ids = (antigos || []).map(x => x.id);
-        let ligados = 0;
+        let ligados = 0, horasLig = 0, faturasLig = 0;
         if (ids.length) {
             const res = await Promise.all(["registo_servicos", "movimento_servicos", "corte_linhas", "auto_linhas"].map(t =>
                 SB.from(t).select("obra_servico_id", { count: "exact", head: true }).in("obra_servico_id", ids)));
             // Na dúvida não se apaga: um erro nesta verificação pára tudo
             const erroLig = res.find(r => r.error)?.error;
             if (erroLig) throw new Error("não foi possível ver o que está ligado aos pacotes: " + erroLig.message);
+            [horasLig, faturasLig] = [res[0].count || 0, res[1].count || 0];
             ligados = res.reduce((t, r) => t + (r.count || 0), 0)
                 + (antigos || []).filter(x => x.concluido || Number(x.percentagem || 0) > 0).length;
         }
-        let trocarPacotes = true;
-        if (ligados) {
+        // Só horas e faturas ligadas (sem cortes, autos nem avanço): podem
+        // passar para um dos pacotes novos, que o Alcindo escolhe. É o caso
+        // de uma obra que começou com o orçamento todo num pacote só.
+        const passaveis = ligados && ligados === horasLig + faturasLig;
+        let trocarPacotes = true, destino = null;
+        if (passaveis) {
+            if (!s.destinoLigados) {
+                s.ligacoes = { horas: horasLig, faturas: faturasLig };
+                s.destinoLigados = "0:0";
+                desenharSugestaoFases();
+                return;
+            }
+            const [di, dj] = s.destinoLigados.split(":").map(Number);
+            destino = { i: di, j: dj };
+            if (!fases[di]?.pacotes[dj]) throw new Error("escolhe o pacote que fica com as horas e faturas");
+        } else if (ligados) {
             trocarPacotes = false;
-            if (!confirm(`Os pacotes deste orçamento já têm horas, faturas, cortes ou avanço marcados, por isso não os troco.\n\nCrio só as fases? Depois ligas cada pacote à sua fase no separador Serviços.`)) {
+            if (!confirm(`Os pacotes deste orçamento já têm cortes, autos ou avanço marcados, por isso não os troco.\n\nCrio só as fases? Depois ligas cada pacote à sua fase no separador Serviços.`)) {
                 btn.disabled = false; btn.textContent = "✓ Aceitar"; return;
             }
         }
@@ -1046,7 +1110,7 @@ async function aceitarSugestaoFases() {
         }
 
         // 3. Pacotes novos primeiro; os antigos só saem depois de os novos entrarem
-        let semLigacao = false;
+        let semLigacao = false, semCronograma = false;
         if (trocarPacotes) {
             const { data: todos, error: eTodos } = await SB.from("obra_servicos").select("id, ordem").eq("obra_id", obraId);
             if (eTodos) throw new Error("pacotes: " + eTodos.message);
@@ -1056,23 +1120,70 @@ async function aceitarSugestaoFases() {
                 obra_id: obraId, orcamento_id: orcId, nome: p.nome, criterio_fim: p.criterio_fim || null,
                 valor_orcamento: Math.round(p.valor * 100) / 100, extra, ordem: ++ordemP,
                 concluido: false, percentagem: 0, fase_id: porNome.get(f.nome.toLowerCase()) || null,
+                // Para o cronograma (cronograma.sql): horas = dias de uma pessoa × 8
+                horas_orcamento: p.dias_homem != null ? Math.round(p.dias_homem * 8 * 10) / 10 : null,
+                base_dias: p.dias_homem != null ? p.base_dias || "manual" : null,
+                quantidade: p.quantidade ?? null, unidade: p.unidade || null,
+                biblioteca_servico_id: p.biblioteca_servico_id || null,
             })));
-            let { data: inseridos, error } = await SB.from("obra_servicos").insert(linhas).select("id");
+            const COLS_CRONO = ["base_dias", "quantidade", "unidade", "biblioteca_servico_id"];
+            const tirar = (l, cols) => Object.fromEntries(Object.entries(l).filter(([k]) => !cols.includes(k)));
             // Só a coluna em falta (SQL por correr); um erro de chave estrangeira não cai aqui
-            const semColuna = error && /fase_id/.test(error.message)
+            const faltaColuna = (error, re) => error && re.test(error.message)
                 && (error.code === "PGRST204" || error.code === "42703" || /column/i.test(error.message)) && !/foreign key/i.test(error.message);
-            if (semColuna) {
-                // SQL ainda por correr: grava os pacotes sem a ligação à fase
+            let { data: inseridos, error } = await SB.from("obra_servicos").insert(linhas).select("id, ordem");
+            if (faltaColuna(error, /base_dias|quantidade|unidade|biblioteca_servico_id/)) {
+                // cronograma.sql por correr: grava sem a origem dos dias (as horas ficam)
+                semCronograma = true;
+                ({ data: inseridos, error } = await SB.from("obra_servicos")
+                    .insert(linhas.map(l => tirar(l, COLS_CRONO))).select("id, ordem"));
+            }
+            if (faltaColuna(error, /fase_id/)) {
+                // SQL das fases ainda por correr: grava os pacotes sem a ligação à fase
                 semLigacao = true;
                 ({ data: inseridos, error } = await SB.from("obra_servicos")
-                    .insert(linhas.map(({ fase_id, ...l }) => l)).select("id"));
+                    .insert(linhas.map(l => tirar(l, [...COLS_CRONO, "fase_id"]))).select("id, ordem"));
             }
             if (error) throw new Error("pacotes: " + error.message);
+            const novosIds = (inseridos || []).map(x => x.id);
+            // Horas e faturas do pacote antigo passam para o pacote escolhido
+            if (destino && ids.length) {
+                const k = fases.slice(0, destino.i).reduce((t, f) => t + f.pacotes.length, 0) + destino.j;
+                const alvo = (inseridos || []).find(x => x.ordem === linhas[k].ordem)?.id;
+                const desfazer = () => SB.from("obra_servicos").delete().in("id", novosIds);
+                if (!alvo) { await desfazer(); throw new Error("não encontrei o pacote novo que fica com as horas"); }
+                for (const t of ["registo_servicos", "movimento_servicos"]) {
+                    const { error: eMov } = await SB.from(t).update({ obra_servico_id: alvo }).in("obra_servico_id", ids);
+                    if (eMov) {
+                        // Volta tudo ao pacote antigo antes de tirar os novos
+                        const volta = await Promise.all(["registo_servicos", "movimento_servicos"].map(x =>
+                            SB.from(x).update({ obra_servico_id: ids[0] }).eq("obra_servico_id", alvo)));
+                        const eVolta = volta.find(r => r.error)?.error;
+                        if (eVolta) throw new Error("não foi possível passar as horas e faturas (" + eMov.message
+                            + ") nem devolvê-las (" + eVolta.message + "). Ficaram os pacotes novos e os antigos: avisa o Claude.");
+                        await desfazer();
+                        throw new Error("não foi possível passar as horas e faturas: " + eMov.message);
+                    }
+                }
+            }
             if (ids.length) {
                 const { error: eDel } = await SB.from("obra_servicos").delete().in("id", ids);
                 if (eDel) {
+                    // As horas e faturas que passaram para o pacote novo voltam
+                    // ao antigo ANTES de se apagarem os novos: apagar um pacote
+                    // leva consigo o que lhe está ligado
+                    if (destino) {
+                        const volta = await Promise.all(["registo_servicos", "movimento_servicos"].map(t =>
+                            SB.from(t).update({ obra_servico_id: ids[0] }).in("obra_servico_id", novosIds)));
+                        const eVolta = volta.find(r => r.error)?.error;
+                        if (eVolta) {
+                            // Na dúvida não se apaga nada: fica o valor a dobrar, mas sem perder horas
+                            throw new Error("não foi possível tirar os pacotes antigos (" + eDel.message
+                                + ") nem devolver-lhes as horas (" + eVolta.message + "). Ficaram os pacotes novos e os antigos: avisa o Claude.");
+                        }
+                    }
                     // Não deixa a obra com o valor a dobrar
-                    await SB.from("obra_servicos").delete().in("id", (inseridos || []).map(x => x.id));
+                    await SB.from("obra_servicos").delete().in("id", novosIds);
                     throw new Error("não foi possível tirar os pacotes antigos: " + eDel.message);
                 }
             }
@@ -1083,7 +1194,9 @@ async function aceitarSugestaoFases() {
         if (trocarPacotes) await abrirPainelObra(_painelObraActual, "andamento");
         await carregarPainelAndamento();   // espera pelo desenho para a mensagem não se perder
         msgAndamento(`${fases.length} fases${trocarPacotes ? ` e ${fases.reduce((t, f) => t + f.pacotes.length, 0)} pacotes` : ""} gravados.`
-            + (semLigacao ? " Falta correr o SQL das fases para ligar cada pacote à sua fase." : ""), semLigacao ? "err" : "ok");
+            + (destino ? " As horas e faturas do pacote antigo passaram para o pacote escolhido." : "")
+            + (semLigacao ? " Falta correr o SQL das fases para ligar cada pacote à sua fase." : "")
+            + (semCronograma ? " Falta correr o cronograma.sql para guardar de onde vêm os dias." : ""), semLigacao || semCronograma ? "err" : "ok");
     } catch (e) {
         console.error("aceitarSugestaoFases:", e);
         msg("Não foi possível gravar: " + e.message);
