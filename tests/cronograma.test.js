@@ -5,7 +5,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const ler = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+// Em Windows o git guarda os ficheiros com CRLF, e as expressões que recortam
+// funções deste teste procuram "\n}". Sem isto, passam em Linux e falham cá.
+const ler = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8").replace(/\r\n/g, "\n");
 const ctx = vm.createContext({});
 vm.runInContext(ler("cronograma.js"), ctx);
 const f = nome => vm.runInContext(nome, ctx);
