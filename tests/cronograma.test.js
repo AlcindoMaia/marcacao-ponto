@@ -122,3 +122,42 @@ test("sugerir-fases: dias pela Biblioteca, parte de uma etapa, ou a estimativa",
     assert.deepEqual(d({ quantidade: 10, biblioteca: "B9", dias_homem: 3 }, bib).base, "estimado");
     assert.deepEqual(d({}, bib), { dias_homem: null, base: null, biblioteca_ref: null });
 });
+
+test("espera: o pacote não começa antes da data de que depende", () => {
+    const r = json(f("calcularCronograma")([
+        { id: "andaimes", dias: 2 },
+        { id: "estrutura", dias: 3 },
+        { id: "painel", dias: 3, espera: "2026-12-26" },       // sábado → segunda 28
+        { id: "rufos", dias: 2 },
+    ], "2026-12-14", FER));
+    assert.deepEqual(r.map(x => [x.id, x.inicio, x.fim]), [
+        ["andaimes", "2026-12-14", "2026-12-15"],
+        ["estrutura", "2026-12-16", "2026-12-18"],
+        ["painel", "2026-12-28", "2026-12-30"],
+        ["rufos", "2026-12-31", "2027-01-04"],               // 1/1 feriado, fim de semana
+    ]);
+    // Espera já passada não atrasa nada
+    const r2 = json(f("calcularCronograma")([{ id: "a", dias: 1, espera: "2026-12-01" }], "2026-12-14", FER));
+    assert.deepEqual(r2.map(x => x.inicio), ["2026-12-14"]);
+});
+
+test("espera mudou: recalcula daí para a frente, o que está antes fica", () => {
+    const pac = [
+        { id: "andaimes", fase_id: "F1", data_inicio_prevista: "2026-12-14", data_fim_prevista: "2026-12-15", dias_previstos: 2 },
+        { id: "estrutura", fase_id: "F1", data_inicio_prevista: "2026-12-16", data_fim_prevista: "2026-12-18", dias_previstos: 3 },
+        { id: "painel", fase_id: "F2", data_inicio_prevista: "2026-12-21", data_fim_prevista: "2026-12-23", dias_previstos: 3, espera_data: "2026-12-18" },
+        { id: "redes", fase_id: "F3", data_inicio_prevista: "2026-12-21", data_fim_prevista: "2026-12-29", em_paralelo: true },   // sem dias: 6 úteis (25/12 feriado)
+        { id: "rufos", fase_id: "F2", data_inicio_prevista: "2026-12-30", data_fim_prevista: "2026-12-31", dias_previstos: 2 },
+    ];
+    // O painel só chega a 7/1: painel, redes (ao mesmo tempo) e rufos deslizam
+    const m = json(f("recalcularDesde")(pac, { painel: "2027-01-07" }, FER));
+    assert.deepEqual(m.map(x => [x.id, x.inicio, x.fim]), [
+        ["painel", "2027-01-07", "2027-01-11"],
+        ["redes", "2027-01-07", "2027-01-14"],
+        ["rufos", "2027-01-15", "2027-01-18"],
+    ]);
+    // Tirar a espera: o painel volta para logo a seguir à estrutura, nada muda
+    assert.deepEqual(json(f("recalcularDesde")(pac, { painel: null }, FER)), []);
+    // Pacote sem datas (cronograma por calcular): nada a recalcular
+    assert.deepEqual(json(f("recalcularDesde")([{ id: "x" }], { x: "2027-01-07" }, FER)), []);
+});

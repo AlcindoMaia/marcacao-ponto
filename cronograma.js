@@ -15,6 +15,11 @@
 //     atraso, com a proposta de empurrar o que vem depois;
 //   - "Gerar tarefas" põe no Planeamento as próximas 3 semanas, um cartão
 //     por pacote e dia útil, a tracejado (proposta) até serem aprovadas;
+//   - um pacote pode ficar "à espera de" uma data de fora (entrega de um
+//     material, licença, subempreiteiro): não começa antes dela. A data
+//     muda-se no próprio cartão do cronograma, sem abrir o formulário, e o
+//     que vem depois recalcula-se (vê-se a nova entrega antes de gravar).
+//     Precisa do cronograma_esperas.sql; sem ele o resto funciona;
 //   - curva ABC do orçamento: os pacotes do maior para o menor valor, com o
 //     que já se gastou em cada um (faturas ligadas + horas da equipa).
 // Precisa do cronograma.sql. Usa do andamento.js: _andamento, pctPacoteAnd,
@@ -23,10 +28,11 @@
 // FERIADOS.
 // =======================================================
 
-let _crono = { obraId: null, pacotes: [], gasto: {}, semSQL: false, form: null, previa: null };
+let _crono = { obraId: null, pacotes: [], gasto: {}, semSQL: false, semEsperas: false, form: null, previa: null, espera: null };
 const CRONO_DIAS_TAREFAS = 21;
 const CRONO_CAMPOS = "id, nome, ordem, fase_id, valor_orcamento, percentagem, concluido, horas_orcamento, "
     + "data_inicio_prevista, data_fim_prevista, dias_previstos, base_dias, em_paralelo";
+const CRONO_CAMPOS_ESPERA = ", espera_por, espera_data, espera_confirmada";
 
 // ── Datas em dias úteis (funções puras, testadas) ───────────
 const cronoIso = d => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
@@ -81,15 +87,24 @@ function ordenarPacotes(fases, pacotes) {
         (ordemFase.get(a.fase_id) ?? 1e6) - (ordemFase.get(b.fase_id) ?? 1e6) || (a.ordem || 0) - (b.ordem || 0));
 }
 
-// linhas: [{ id, dias, paralelo }] pela ordem do cronograma. Pacotes
-// concluídos (dias null) ficam de fora e não ocupam tempo.
+// Início de um pacote que está à espera de uma data: nunca antes dela
+function depoisDaEspera(ini, espera, feriados = {}) {
+    if (!espera) return ini;
+    const e = proximoDiaUtil(espera, feriados);
+    return e > ini ? e : ini;
+}
+
+// linhas: [{ id, dias, paralelo, espera }] pela ordem do cronograma. Pacotes
+// concluídos (dias null) ficam de fora e não ocupam tempo. espera: a data
+// de que o pacote depende (ex.: entrega do painel); começa nesse dia útil
+// ou depois.
 function calcularCronograma(linhas, inicio, feriados = {}) {
     let cursor = proximoDiaUtil(inicio, feriados), anterior = null;
     const res = [];
     for (const l of linhas) {
         if (l.dias == null || l.saltar) continue;
         const dias = Math.max(0, Number(l.dias) || 0);
-        const ini = l.paralelo && anterior ? anterior.inicio : cursor;
+        const ini = depoisDaEspera(l.paralelo && anterior ? anterior.inicio : cursor, l.espera, feriados);
         if (dias === 0) { res.push({ id: l.id, inicio: ini, fim: ini, dias: 0 }); continue; }
         const fim = fimDiasUteis(ini, dias, feriados);
         const r = { id: l.id, inicio: ini, fim, dias };
@@ -111,6 +126,40 @@ function datasDasFases(pacotes) {
         if (p.fim > x.fim) x.fim = p.fim;
     });
     return f;
+}
+
+// Mudou a data de espera de um ou mais pacotes: recalcula do primeiro deles
+// para a frente, com os dias que cada pacote já tinha. O que está antes fica
+// como está (incluindo o que já foi empurrado). pacotes: pela ordem do
+// cronograma, com data_inicio_prevista/data_fim_prevista/dias_previstos/
+// em_paralelo/espera_data. novas: { id: data ou null }. Devolve só os
+// pacotes cujas datas mudam: [{ id, fase_id, inicio, fim }].
+function recalcularDesde(pacotes, novas, feriados = {}) {
+    const lista = pacotes.filter(p => !p.concluido && p.data_inicio_prevista && p.data_fim_prevista);
+    const k = lista.findIndex(p => p.id in novas);
+    if (k < 0) return [];
+    const dias = p => p.dias_previstos != null ? Math.max(0, Number(p.dias_previstos))
+        : diasUteisEntre(cronoMaisDias(p.data_inicio_prevista, -1), p.data_fim_prevista, feriados);
+    let cursor = null, anterior = k > 0 ? { inicio: lista[k - 1].data_inicio_prevista } : null;
+    lista.slice(0, k).forEach(p => {
+        const seg = proximoDiaUtil(cronoMaisDias(p.data_fim_prevista, 1), feriados);
+        if (!cursor || seg > cursor) cursor = seg;
+    });
+    const mud = [];
+    lista.slice(k).forEach((p, i) => {
+        const espera = p.id in novas ? novas[p.id] : p.espera_data;
+        // O primeiro da lista não tem anterior: parte da espera ou do início que tinha
+        let base = p.em_paralelo && anterior ? anterior.inicio : cursor;
+        if (!base) base = espera ? proximoDiaUtil(espera, feriados) : p.data_inicio_prevista;
+        const ini = depoisDaEspera(base, espera, feriados);
+        const d = dias(p);
+        const fim = d === 0 ? ini : fimDiasUteis(ini, d, feriados);
+        if (ini !== p.data_inicio_prevista || fim !== p.data_fim_prevista) mud.push({ id: p.id, fase_id: p.fase_id, inicio: ini, fim });
+        anterior = { inicio: ini };
+        const seg = proximoDiaUtil(cronoMaisDias(fim, 1), feriados);
+        if (!cursor || seg > cursor) cursor = seg;
+    });
+    return mud;
 }
 
 // Atraso: pacotes por acabar com o fim já passado. Empurra-se o que acaba
@@ -187,7 +236,14 @@ function tarefasPropostas(pacotes, de, ate, feriados = {}, existentes = new Set(
 async function carregarCronograma(obraId) {
     _crono = { ..._crono, obraId, pacotes: [], gasto: {}, semSQL: false };
     if (_crono.form?.obraId !== obraId) { _crono.form = null; _crono.previa = null; }
-    let r = await SB.from("obra_servicos").select(CRONO_CAMPOS).eq("obra_id", obraId).order("ordem").order("created_at");
+    _crono.semEsperas = false;
+    if (_crono.espera?.obraId !== obraId) _crono.espera = null;
+    let r = await SB.from("obra_servicos").select(CRONO_CAMPOS + CRONO_CAMPOS_ESPERA).eq("obra_id", obraId).order("ordem").order("created_at");
+    if (r.error) {
+        // cronograma_esperas.sql por correr: o cronograma funciona sem as esperas
+        _crono.semEsperas = true;
+        r = await SB.from("obra_servicos").select(CRONO_CAMPOS).eq("obra_id", obraId).order("ordem").order("created_at");
+    }
     if (r.error) {
         _crono.semSQL = true;
         r = await SB.from("obra_servicos").select("id, nome, ordem, fase_id, valor_orcamento, percentagem, concluido, horas_orcamento, data_fim_prevista")
@@ -254,7 +310,129 @@ function htmlCronograma() {
         ${kpi("Dias com base", `${comBase} de ${porBase.length}`, "pacotes")}
     </div>` : `<div style="font-size:13px;opacity:.7;margin-bottom:10px">Os pacotes ainda não têm datas. Carrega em «Calcular cronograma»: escolhes o dia de início e as pessoas da equipa, vês as barras e só depois aprovas.</div>`;
 
-    return titulo + kpis + htmlAtrasoCronograma(hoje) + (comDatas.length ? htmlBarrasCronograma(pac, hoje) : "") + htmlCurvaABCObra();
+    return titulo + kpis + htmlEsperasCronograma() + htmlAtrasoCronograma(hoje) + (comDatas.length ? htmlBarrasCronograma(pac, hoje) : "") + htmlCurvaABCObra();
+}
+
+// ── À espera de uma data (entrega de material, licença, subempreiteiro) ──
+function htmlEsperasCronograma() {
+    const pac = ordenarPacotes(_andamento.fases, _crono.pacotes).filter(p => !p.concluido);
+    if (!pac.length) return "";
+    if (_crono.semEsperas) return `<div style="font-size:12px;opacity:.7;margin-bottom:10px">Para pôr um pacote à espera de uma data (ex.: entrega do painel), falta correr o cronograma_esperas.sql no Supabase.</div>`;
+    const e = _crono.espera;
+    const comEspera = pac.filter(p => p.espera_por);
+    const estado = p => !p.espera_data ? `<span style="color:#e09486">sem data</span>`
+        : p.espera_confirmada ? `<span style="color:#8fc79a">confirmada</span>` : `<span style="color:#e0b07a">por confirmar</span>`;
+    const linhas = comEspera.map(p => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid rgba(255,255,255,.05);font-size:12px">
+        <div style="flex:1 1 200px;min-width:0"><b>⏳ ${esc(p.espera_por)}</b> · ${estado(p)}
+            <div style="opacity:.6;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">antes de: ${esc(p.nome)}</div></div>
+        <input type="date" value="${p.espera_data || ""}" title="Dia em que chega / fica resolvido" onchange="mudarEsperaCronograma('${p.id}', { data: this.value || null })" style="font-size:12px">
+        <label style="font-size:11px;display:flex;gap:4px;align-items:center;white-space:nowrap" title="O fornecedor confirmou esta data">
+            <input type="checkbox" ${p.espera_confirmada ? "checked" : ""} ${p.espera_data ? "" : "disabled"} onchange="mudarEsperaCronograma('${p.id}', { confirmada: this.checked })"> confirmada</label>
+        <button class="btn-icone" title="Já não está à espera" onclick="mudarEsperaCronograma('${p.id}', { por: null, data: null, confirmada: false })">✕</button>
+    </div>`).join("");
+    const nova = e?.nova ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid rgba(255,255,255,.05);font-size:12px">
+        <select id="cronoEsperaPacote" style="font-size:12px;flex:1 1 180px;min-width:0">
+            ${pac.filter(p => !p.espera_por).map(p => `<option value="${p.id}">${esc(p.nome)}</option>`).join("")}</select>
+        <input id="cronoEsperaPor" placeholder="À espera de… (ex.: entrega do painel)" style="font-size:12px;flex:1 1 180px">
+        <input id="cronoEsperaData" type="date" style="font-size:12px" title="Vazio se ainda não sabes">
+        <button class="btn-primary" style="font-size:12px" onclick="novaEsperaCronograma()">Ver efeito</button>
+        <button class="btn-secondary" style="font-size:12px" onclick="_crono.espera=null;desenharAndamento()">Cancelar</button>
+    </div>` : "";
+    const previa = e?.mud ? `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 10px;margin-top:6px;border-radius:8px;background:rgba(181,136,99,.12);border:1px solid rgba(181,136,99,.35);font-size:13px">
+        <div style="flex:1 1 260px">${e.mud.length
+            ? `${e.mud.length} pacote(s) mudam de datas. ${e.fimDepois && e.fimDepois !== e.fimAntes ? `A entrega passa de <b>${dataAnd(e.fimAntes)}</b> para <b>${dataAnd(e.fimDepois)}</b>.` : "A entrega fica igual."}`
+            : "As datas dos pacotes não mudam."}
+            ${e.propostas ? `<div style="font-size:11px;opacity:.75">As ${e.propostas} tarefa(s) a tracejado desses pacotes saem do Planeamento; gera-as outra vez depois.</div>` : ""}
+            ${e.aprovadas ? `<div style="font-size:11px;color:#e0b07a">${e.aprovadas} tarefa(s) já aprovada(s) desses pacotes ficam nas datas antigas: muda-as no Planeamento.</div>` : ""}</div>
+        <div style="display:flex;gap:6px"><button class="btn-secondary" style="font-size:12px" onclick="_crono.espera=null;carregarPainelAndamento()">Cancelar</button>
+            <button class="btn-primary" style="font-size:12px" id="btnGravarEspera" onclick="gravarEsperaCronograma()">Gravar</button></div>
+    </div>` : "";
+    if (!comEspera.length && !nova && !previa) return `<div style="margin-bottom:10px"><button class="btn-secondary" style="padding:4px 12px;font-size:12px"
+        title="Um pacote que não pode começar antes de uma data de fora: entrega de material, licença, subempreiteiro"
+        onclick="_crono.espera={obraId:_crono.obraId,nova:true};desenharAndamento()">⏳ Pôr um pacote à espera de uma data</button></div>`;
+    return `<div style="margin-bottom:12px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:2px">
+            <div style="font-size:12px;opacity:.7">À espera de</div>
+            ${!nova && !previa ? `<button class="btn-secondary" style="padding:2px 10px;font-size:11px" onclick="_crono.espera={obraId:_crono.obraId,nova:true};desenharAndamento()">+ Nova</button>` : ""}
+        </div>${linhas}${nova}${previa}</div>`;
+}
+
+function novaEsperaCronograma() {
+    const id = document.getElementById("cronoEsperaPacote")?.value;
+    const por = document.getElementById("cronoEsperaPor")?.value.trim();
+    const data = document.getElementById("cronoEsperaData")?.value || null;
+    if (!id || !por) return msgAndamento("Escolhe o pacote e escreve de que está à espera.", "err");
+    mudarEsperaCronograma(id, { por, data, confirmada: false });
+}
+
+// Mudança numa espera: calcula o efeito e mostra-o; só grava em "Gravar".
+// Confirmar/desconfirmar não mexe em datas e grava logo.
+async function mudarEsperaCronograma(id, mudanca) {
+    const p = _crono.pacotes.find(x => x.id === id);
+    if (!p) return;
+    const nova = { por: p.espera_por, data: p.espera_data || null, confirmada: !!p.espera_confirmada, ...mudanca };
+    if (!nova.data) nova.confirmada = false;
+    if (Object.keys(mudanca).length === 1 && "confirmada" in mudanca) {
+        const { error } = await SB.from("obra_servicos").update({ espera_confirmada: nova.confirmada }).eq("id", id);
+        if (error) return msgAndamento("Não foi possível gravar: " + error.message, "err");
+        p.espera_confirmada = nova.confirmada;
+        return desenharAndamento();
+    }
+    const anos = new Set([hojeISO().slice(0, 4)]);
+    [nova.data, ..._crono.pacotes.map(x => x.data_fim_prevista)].forEach(d => d && anos.add(d.slice(0, 4)));
+    [...anos].forEach(a => anos.add(String(Number(a) + 1)));
+    await carregarFeriados(...anos);
+    const ord = ordenarPacotes(_andamento.fases, _crono.pacotes);
+    const mud = recalcularDesde(ord, { [id]: nova.data }, FERIADOS);
+    const fins = ps => ps.map(x => x.data_fim_prevista).filter(Boolean).sort().pop() || null;
+    const porId = Object.fromEntries(mud.map(m => [m.id, m]));
+    const fimDepois = _crono.pacotes.map(x => porId[x.id]?.fim ?? x.data_fim_prevista).filter(Boolean).sort().pop() || null;
+    let propostas = 0, aprovadas = 0;
+    if (mud.length) {
+        const conta = proposta => SB.from("tarefas").select("id", { count: "exact", head: true })
+            .in("obra_servico_id", mud.map(m => m.id)).eq("proposta", proposta).gte("data_prevista", hojeISO());
+        const [r1, r2] = await Promise.all([conta(true), conta(false)]);
+        propostas = r1.count || 0;
+        aprovadas = r2.count || 0;
+    }
+    _crono.espera = { obraId: _crono.obraId, id, nova, mud, fimAntes: fins(_crono.pacotes), fimDepois, propostas, aprovadas };
+    desenharAndamento();
+}
+
+async function gravarEsperaCronograma() {
+    const e = _crono.espera;
+    if (!e?.mud) return;
+    const btn = document.getElementById("btnGravarEspera");
+    if (btn) { btn.disabled = true; btn.textContent = "A gravar…"; }
+    try {
+        const r1 = await SB.from("obra_servicos").update({ espera_por: e.nova.por || null, espera_data: e.nova.por ? e.nova.data : null,
+            espera_confirmada: !!(e.nova.por && e.nova.data && e.nova.confirmada) }).eq("id", e.id);
+        if (r1.error) throw new Error(r1.error.message);
+        const res = await Promise.all(e.mud.map(m => SB.from("obra_servicos")
+            .update({ data_inicio_prevista: m.inicio, data_fim_prevista: m.fim }).eq("id", m.id)));
+        const e2 = res.find(r => r.error)?.error;
+        if (e2) throw new Error(e2.message);
+        // As fases tiram as datas de todos os pacotes, já com as novas
+        const novas = Object.fromEntries(e.mud.map(m => [m.id, m]));
+        const todos = _crono.pacotes.map(p => ({ fase_id: p.fase_id, inicio: novas[p.id]?.inicio ?? p.data_inicio_prevista, fim: novas[p.id]?.fim ?? p.data_fim_prevista }));
+        const fd = datasDasFases(todos);
+        const fasesMudadas = [...new Set(e.mud.map(m => m.fase_id).filter(Boolean))].filter(id => fd[id]);
+        const res3 = await Promise.all(fasesMudadas.map(id => SB.from("obra_fases").update({ data_inicio: fd[id].inicio, data_fim: fd[id].fim }).eq("id", id)));
+        const e3 = res3.find(r => r.error)?.error;
+        if (e3) throw new Error("fases: " + e3.message);
+        // Cartões a tracejado dos pacotes que mudaram já não batem certo
+        if (e.mud.length && e.propostas) {
+            const r4 = await SB.from("tarefas").delete().in("obra_servico_id", e.mud.map(m => m.id)).eq("proposta", true).gte("data_prevista", hojeISO());
+            if (r4.error) throw new Error("tarefas propostas: " + r4.error.message);
+        }
+        _crono.espera = null;
+        await carregarPainelAndamento();
+        msgAndamento(e.mud.length ? `Gravado. ${e.mud.length} pacote(s) com datas novas${e.fimDepois ? `; entrega a ${dataAnd(e.fimDepois)}` : ""}.` : "Gravado.");
+    } catch (err) {
+        console.error("gravarEsperaCronograma:", err);
+        msgAndamento("Não foi possível gravar: " + err.message, "err");
+        if (btn) { btn.disabled = false; btn.textContent = "Gravar"; }
+    }
 }
 
 function htmlAtrasoCronograma(hoje) {
@@ -354,7 +532,8 @@ function abrirFormCronograma() {
     _crono.form = {
         obraId: _crono.obraId, inicio: comDatas?.data_inicio_prevista || seg, pessoas,
         linhas: pac.map(p => ({ id: p.id, nome: p.nome, fase_id: p.fase_id, concluido: !!p.concluido, horas: Number(p.horas_orcamento || 0),
-            base: p.base_dias || null, escrito: p.dias_previstos != null, dias: p.concluido ? null : diasDaEquipa(p, pessoas), paralelo: !!p.em_paralelo })),
+            base: p.base_dias || null, escrito: p.dias_previstos != null, dias: p.concluido ? null : diasDaEquipa(p, pessoas), paralelo: !!p.em_paralelo,
+            espera: p.espera_data || null })),
     };
     _crono.previa = null;
     desenharAndamento();
@@ -369,6 +548,7 @@ function htmlFormCronograma() {
         <input type="number" min="0" step="0.5" value="${l.dias ?? ""}" placeholder="?" title="Dias de trabalho da equipa (dias úteis)" oninput="cronoDias(${i}, this.value)" style="font-size:12px;text-align:right">
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             ${l.escrito ? htmlBaseDias("manual") : htmlBaseDias(l.base, l.horas ? `${Math.round(l.horas)} h de uma pessoa` : "")}
+            ${l.espera ? `<span style="font-size:11px;color:#e0b07a" title="Não começa antes desta data (muda-se no cartão do cronograma)">⏳ ${dataAnd(l.espera)}</span>` : ""}
             ${i ? `<label style="font-size:11px;opacity:.8;display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="checkbox" ${l.paralelo ? "checked" : ""} onchange="_crono.form.linhas[${i}].paralelo=this.checked"> ao mesmo tempo que o anterior</label>` : ""}
         </div>
     </div>`).join("");
@@ -409,7 +589,7 @@ function cronoPessoas(v) {
 function previaCronograma() {
     const f = _crono.form;
     if (!f?.inicio) return null;
-    const res = calcularCronograma(f.linhas.map(l => ({ id: l.id, dias: l.concluido ? null : (l.dias ?? 1), paralelo: l.paralelo })), f.inicio, FERIADOS);
+    const res = calcularCronograma(f.linhas.map(l => ({ id: l.id, dias: l.concluido ? null : (l.dias ?? 1), paralelo: l.paralelo, espera: l.espera })), f.inicio, FERIADOS);
     return { lista: res, porId: Object.fromEntries(res.map(r => [r.id, r])), fim: res.map(r => r.fim).sort().pop() };
 }
 
