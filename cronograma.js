@@ -342,7 +342,8 @@ function htmlEsperasCronograma() {
         <div style="flex:1 1 260px">${e.mud.length
             ? `${e.mud.length} pacote(s) mudam de datas. ${e.fimDepois && e.fimDepois !== e.fimAntes ? `A entrega passa de <b>${dataAnd(e.fimAntes)}</b> para <b>${dataAnd(e.fimDepois)}</b>.` : "A entrega fica igual."}`
             : "As datas dos pacotes não mudam."}
-            ${e.propostas ? `<div style="font-size:11px;opacity:.75">As ${e.propostas} tarefa(s) a tracejado desses pacotes saem do Planeamento; gera-as outra vez depois.</div>` : ""}</div>
+            ${e.propostas ? `<div style="font-size:11px;opacity:.75">As ${e.propostas} tarefa(s) a tracejado desses pacotes saem do Planeamento; gera-as outra vez depois.</div>` : ""}
+            ${e.aprovadas ? `<div style="font-size:11px;color:#e0b07a">${e.aprovadas} tarefa(s) já aprovada(s) desses pacotes ficam nas datas antigas: muda-as no Planeamento.</div>` : ""}</div>
         <div style="display:flex;gap:6px"><button class="btn-secondary" style="font-size:12px" onclick="_crono.espera=null;carregarPainelAndamento()">Cancelar</button>
             <button class="btn-primary" style="font-size:12px" id="btnGravarEspera" onclick="gravarEsperaCronograma()">Gravar</button></div>
     </div>` : "";
@@ -386,13 +387,15 @@ async function mudarEsperaCronograma(id, mudanca) {
     const fins = ps => ps.map(x => x.data_fim_prevista).filter(Boolean).sort().pop() || null;
     const porId = Object.fromEntries(mud.map(m => [m.id, m]));
     const fimDepois = _crono.pacotes.map(x => porId[x.id]?.fim ?? x.data_fim_prevista).filter(Boolean).sort().pop() || null;
-    let propostas = 0;
+    let propostas = 0, aprovadas = 0;
     if (mud.length) {
-        const { count } = await SB.from("tarefas").select("id", { count: "exact", head: true })
-            .in("obra_servico_id", mud.map(m => m.id)).eq("proposta", true).gte("data_prevista", hojeISO());
-        propostas = count || 0;
+        const conta = proposta => SB.from("tarefas").select("id", { count: "exact", head: true })
+            .in("obra_servico_id", mud.map(m => m.id)).eq("proposta", proposta).gte("data_prevista", hojeISO());
+        const [r1, r2] = await Promise.all([conta(true), conta(false)]);
+        propostas = r1.count || 0;
+        aprovadas = r2.count || 0;
     }
-    _crono.espera = { obraId: _crono.obraId, id, nova, mud, fimAntes: fins(_crono.pacotes), fimDepois, propostas };
+    _crono.espera = { obraId: _crono.obraId, id, nova, mud, fimAntes: fins(_crono.pacotes), fimDepois, propostas, aprovadas };
     desenharAndamento();
 }
 
