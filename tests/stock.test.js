@@ -23,3 +23,10 @@ test("stock.js escapa o código do QR e os nomes das obras", () => {
     assert.ok(src.includes("${esc(codigoArtigo)}"));
     assert.ok(src.includes("${esc(o.nome)}"));
 });
+
+test("criar artigo não regista um movimento de entrada além do stock_inicial (contava 2 vezes)", () => {
+    const src = ler("admin.js");
+    const corpo = src.slice(src.indexOf("// CRIAR novo artigo"), src.indexOf("fecharModalArtigo();", src.indexOf("// CRIAR novo artigo")));
+    assert.ok(corpo.includes("payload.stock_inicial = qtd"));
+    assert.ok(!corpo.includes("movimentos_stock"));
+});
