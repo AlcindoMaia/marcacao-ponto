@@ -6313,19 +6313,11 @@ async function guardarArtigo() {
         payload.stock_inicial = qtd;
         payload.ativo = true;
 
-        const { data, error } = await SB.from("artigos").insert(payload).select("id").single();
+        const { error } = await SB.from("artigos").insert(payload);
         if (error) { console.error(error); msg.textContent = "Não foi possível gravar."; return; }
 
-        // Movimento inicial se stock > 0
-        if (qtd > 0 && data?.id) {
-            await SB.from("movimentos_stock").insert({
-                artigo_id:      data.id,
-                tipo_movimento: "entrada",
-                quantidade:     qtd,
-                data_movimento: new Date().toISOString().split("T")[0],
-                observacoes:    "Stock inicial"
-            });
-        }
+        // O stock inicial vive só em artigos.stock_inicial: um movimento de entrada
+        // por cima contava-o duas vezes (10 un. apareciam como 20).
     }
 
     fecharModalArtigo();
