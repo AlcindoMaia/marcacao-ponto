@@ -6655,13 +6655,6 @@ function urlPastaDrive(id) {
     return `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
 }
 
-function idPastaDrive(link) {
-    if (!link) return null;
-    const m = link.match(/\/folders\/([\w-]{10,})/) || link.match(/[?&]id=([\w-]{10,})/);
-    if (m) return m[1];
-    return /^[\w-]{10,}$/.test(link) ? link : null;
-}
-
 // HTML das pastas da obra no Google Drive (ficheiros internos da empresa).
 function htmlPastasDrive() {
     const pastas = _painelObraActual?.drive_pastas;
@@ -10411,21 +10404,6 @@ function usarAtalhoAssistente(id) {
 // =======================================================
 function initConfig() {
     initBiblioteca();
-}
-
-function switchCfgTab(tab) {
-    ["toc","biblioteca"].forEach(t => {
-        const btn  = document.getElementById(`cfgTab-${t}`);
-        const cont = document.getElementById(`cfgTabContent-${t}`);
-        const active = t === tab;
-        if (btn) {
-            btn.style.background   = active ? "rgba(181,136,99,.15)" : "none";
-            btn.style.color        = active ? "var(--primary)" : "var(--text-muted)";
-            btn.style.borderBottom = active ? "2px solid var(--primary)" : "2px solid transparent";
-        }
-        if (cont) cont.style.display = active ? "block" : "none";
-    });
-    if (tab === "biblioteca") initBiblioteca();
 }
 
 // =======================================================
