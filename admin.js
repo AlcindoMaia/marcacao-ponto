@@ -3526,8 +3526,9 @@ async function abrirGavetaSemServico(forcarAberta = false) {
     // O que falta ligar em cada linha (uma linha pode estar ligada só em parte)
     const horas = (regs || []).map(r => {
         const falta = Number(r.horas || 0) - (r.registo_servicos || []).reduce((s, x) => s + Number(x.horas || 0), 0);
-        const vd = custoDiaFunc(r.funcionarios);
-        return { id: r.id, data: r.data, nome: r.funcionarios?.nome || "—", horas: Math.round(falta * 100) / 100, custo: falta * vd / 8 };
+        // custoHoras (teto de 8 h/dia) e a parte por ligar: 10 h custam um dia, não 1,25
+        const custo = falta > 0 ? custoHoras(r.funcionarios, r.horas) * falta / Number(r.horas) : 0;
+        return { id: r.id, data: r.data, nome: r.funcionarios?.nome || "—", horas: Math.round(falta * 100) / 100, custo };
     }).filter(r => r.horas > 0.009);
     const faturas = (movs || []).map(m => {
         const falta = semIva(m) - (m.movimento_servicos || []).reduce((s, x) => s + Number(x.valor || 0), 0);
