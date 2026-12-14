@@ -301,3 +301,32 @@ test("taxaIvaOrc: IVA 0 % num orçamento não vira 23 %", () => {
     assert.equal(o.taxaIvaOrc(null), 23);
     assert.equal(o.taxaIvaOrc("abc"), 23);
 });
+
+// Visão geral: "Recebido este mês" é dinheiro que entrou mesmo, não faturado.
+// Caso real de dezembro de 2026: FT 2026/13 (18 400 €) com só 7 360 € recebidos
+// e o 2.º recibo de uma fatura de novembro pago a 01/12.
+test("Visão geral: recebido do mês conta recibos pela data do recibo e não soma o por receber", async () => {
+    const movs = [
+        { id: 1, valor_total: 18400, tipo: "entrada", estado_pagamento: "por_pagar", data_documento: "2026-12-01", referencia: "FT 2026/13" },
+        { id: 2, valor_total: 1600, tipo: "entrada", estado_pagamento: "pago", data_documento: "2026-12-06", referencia: "Pagamento final" },
+        { id: 3, valor_total: 900, tipo: "entrada", estado_pagamento: "pago", data_documento: "2026-12-08", referencia: "Pagamento trabalhos" },
+        { id: 4, valor_total: 613.79, tipo: "saida", estado_pagamento: "por_pagar", data_documento: "2026-12-12" },
+        { id: 5, valor_total: 2390, tipo: "saida", estado_pagamento: "pago", data_documento: "2026-12-03" },
+    ];
+    const recibosDoMes = [
+        { movimento_id: 1, data: "2026-12-01", valor: 7360, recibo: "RC 2026/10", movimentos_financeiros: { tipo: "entrada", referencia: "FT 2026/13" } },
+        { movimento_id: 9, data: "2026-12-01", valor: 1926.05, recibo: "RC 2026/11", movimentos_financeiros: { tipo: "entrada", referencia: "FT 2026/12" } },
+    ];
+    const parciaisDosMovs = [{ movimento_id: 1, data: "2026-12-01", valor: 7360, recibo: "RC 2026/10" }];
+    let chamadasPagamentos = 0;
+    const consulta = dados => { const q = { select: () => q, gte: () => q, lt: () => q, eq: () => q, in: () => q, order: () => q, then: r => r({ data: dados }) }; return q; };
+    const SB = { from: t => t === "movimentos_financeiros" ? consulta(movs) : consulta(chamadasPagamentos++ ? parciaisDosMovs : recibosDoMes) };
+    const ctx = vm.createContext({ SB, console });
+    vm.runInContext(["async " + funcaoDe("admin.js", "lerPagamentosParciais"), funcaoDe("admin.js", "valorPagoMov"), "async " + funcaoDe("admin.js", "caixaDoMes")].join("\n")
+        + "\n;globalThis.__f = caixaDoMes;", ctx);
+    const r = await ctx.__f("2026-12-01", "2027-01-01");
+    assert.equal(Math.round(r.entrada.valor * 100) / 100, 11786.05);
+    assert.equal(r.entrada.pendente, 11040);
+    assert.equal(r.saida.valor, 2390);
+    assert.equal(r.saida.pendente, 613.79);
+});
