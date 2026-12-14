@@ -5689,29 +5689,77 @@ async function listaTarefaFeita(id, btn) {
 }
 
 // ---------- Números do mês ----------
+// Dinheiro que entrou e saiu mesmo neste mês, como no banco:
+// - uma fatura com recibos conta cada recibo na data do recibo (um recibo de
+//   dezembro de uma fatura de novembro conta em dezembro);
+// - um movimento "pago" sem recibos conta na data do documento;
+// - o que está por receber ou por pagar não soma: aparece por baixo.
+async function caixaDoMes(inicio, fim) {
+    const [{ data: movs, error: e1 }, { data: recibos, error: e2 }] = await Promise.all([
+        SB.from("movimentos_financeiros")
+          .select("id, valor_total, tipo, estado_pagamento, data_documento, referencia, cliente_nome, fornecedores(nome), obras(nome)")
+          .gte("data_documento", inicio).lt("data_documento", fim).eq("ativo", true).order("data_documento"),
+        SB.from("pagamentos_fatura")
+          .select("movimento_id, data, valor, recibo, movimentos_financeiros!inner(tipo, ativo, referencia, cliente_nome, fornecedores(nome), obras(nome))")
+          .gte("data", inicio).lt("data", fim).eq("movimentos_financeiros.ativo", true).order("data"),
+    ]);
+    if (e1) throw e1;
+    if (e2) console.warn("pagamentos_fatura:", e2.message);
+    const parciais = await lerPagamentosParciais((movs || []).map(m => m.id));
+    const dPt = d => d ? d.split("-").reverse().join("/") : "";
+    const nome = m => `${m.fornecedores?.nome || m.cliente_nome || m.referencia || "—"}${m.obras?.nome ? " · " + m.obras.nome : ""}`;
+    // Para as linhas que já levam a referência à frente
+    const quem = m => [m.fornecedores?.nome || m.cliente_nome, m.obras?.nome].filter(Boolean).join(" · ");
+    const r = {};
+    for (const tipo of ["entrada", "saida"]) {
+        const dinheiro = [], pendente = [];
+        (movs || []).filter(m => m.tipo === tipo).forEach(m => {
+            const total = Number(m.valor_total || 0);
+            const pagoRecibos = (parciais[m.id] || []).reduce((s, p) => s + Number(p.valor || 0), 0);
+            // Pago sem recibos (ou com recibos que não chegam ao total): o resto
+            // entrou ou saiu na data do documento
+            if (m.estado_pagamento === "pago" && total - pagoRecibos > 0.004)
+                dinheiro.push({ t: `${dPt(m.data_documento)} ${nome(m)}`, v: total - pagoRecibos });
+            const falta = total - valorPagoMov(m, parciais);
+            if (falta > 0.004) pendente.push({ t: `${dPt(m.data_documento)} ${[m.referencia, quem(m)].filter(Boolean).join(" · ") || "—"}`, v: falta });
+        });
+        (recibos || []).filter(p => p.movimentos_financeiros?.tipo === tipo).forEach(p => {
+            const m = p.movimentos_financeiros;
+            dinheiro.push({ t: `${dPt(p.data)} ${p.recibo || "recibo"} de ${m.referencia || "fatura"}${quem(m) ? " · " + quem(m) : ""}`, v: Number(p.valor || 0) });
+        });
+        dinheiro.sort((a, b) => a.t.split(" ")[0].split("/").reverse().join("").localeCompare(b.t.split(" ")[0].split("/").reverse().join("")));
+        const soma = l => l.reduce((s, x) => s + x.v, 0);
+        r[tipo] = { valor: soma(dinheiro), itens: dinheiro, pendente: soma(pendente), itensPendente: pendente };
+    }
+    return r;
+}
+
 async function vgCarregarNumeros() {
     const cont = document.getElementById("vgNumeros");
     if (!cont) return;
 
     const hoje = new Date();
     const mes  = dataLocalIso(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
+    const mesSeguinte = dataLocalIso(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 1));
     const mesAnterior = dataLocalIso(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1));
 
-    const [{ data: esteMes }, { data: anterior }, { count: obras }, { count: funcs }] = await Promise.all([
-        SB.from("movimentos_financeiros").select("valor_total, tipo, data_documento, referencia, fornecedores(nome), obras(nome)")
-          .gte("data_documento", mes).eq("ativo", true).order("data_documento"),
-        SB.from("movimentos_financeiros").select("valor_total, tipo")
-          .gte("data_documento", mesAnterior).lt("data_documento", mes).eq("ativo", true),
-        SB.from("obras").select("id", { count: "exact", head: true }).eq("estado", "ativa"),
-        SB.from("funcionarios").select("id", { count: "exact", head: true }).eq("ativo", true),
-    ]);
+    let esteMes, anterior, obras, funcs;
+    try {
+        [esteMes, anterior, { count: obras }, { count: funcs }] = await Promise.all([
+            caixaDoMes(mes, mesSeguinte),
+            caixaDoMes(mesAnterior, mes),
+            SB.from("obras").select("id", { count: "exact", head: true }).eq("estado", "ativa"),
+            SB.from("funcionarios").select("id", { count: "exact", head: true }).eq("ativo", true),
+        ]);
+    } catch (e) {
+        console.error(e);
+        cont.innerHTML = `<div style="padding:14px 0;font-size:13px;color:#a5483d">${esc(e.message || String(e))}</div>`;
+        return;
+    }
 
-    const somaPor = (lista, tipo) => (lista || [])
-        .filter(m => m.tipo === tipo).reduce((s, m) => s + Number(m.valor_total || 0), 0);
-
-    const saidas    = somaPor(esteMes, "saida");
-    const entradas  = somaPor(esteMes, "entrada");
-    const saidasAnt = somaPor(anterior, "saida");
+    const saidas    = esteMes.saida.valor;
+    const entradas  = esteMes.entrada.valor;
+    const saidasAnt = anterior.saida.valor;
 
     // A comparação só se mostra quando o mês anterior teve movimento;
     // "subiu infinito por cento" não diz nada a ninguém.
@@ -5734,20 +5782,21 @@ async function vgCarregarNumeros() {
             ${extra}
         </div>`;
 
-    const dataPt = d => d ? d.split("-").reverse().join("/") : "";
-    const itens = tipo => (esteMes || []).filter(m => m.tipo === tipo).map(m => ({
-        t: `${dataPt(m.data_documento)} ${m.fornecedores?.nome || m.referencia || "—"}${m.obras?.nome ? " · " + m.obras.nome : ""}`,
-        v: Number(m.valor_total || 0) }));
-    const contasMes = (titulo, tipo, total) => {
-        const it = itens(tipo);
-        return botaoContas(titulo, [{ t: `${it.length} movimento(s) com data deste mês`, v: total, itens: it },
-                                    ...(tipo === "saida" && saidasAnt > 0 ? [{ t: "Saídas do mês passado", v: saidasAnt, info: true }] : [])],
-            "Valores com IVA, tal como estão no Fluxo de caixa. Conta a data do documento, não a data do pagamento, e só os movimentos activos.");
+    const pendenteTxt = (v, ent) => v > 0.004
+        ? `<div style="font-size:12px;margin-top:4px;opacity:.7">+ ${vgEuros(v)} ${ent ? "faturado, por receber" : "por pagar"}</div>` : "";
+    const contasMes = (titulo, tipo) => {
+        const c = esteMes[tipo], ent = tipo === "entrada";
+        return botaoContas(titulo, [
+            { t: `${ent ? "Recebido" : "Pago"} este mês (${c.itens.length})`, v: c.valor, itens: c.itens },
+            ...(c.pendente > 0.004 ? [{ t: `Documentos deste mês ${ent ? "por receber" : "por pagar"} (${c.itensPendente.length}), não somado`, v: c.pendente, itens: c.itensPendente, info: true }] : []),
+            ...(!ent && saidasAnt > 0 ? [{ t: "Pago no mês passado", v: saidasAnt, info: true }] : []),
+            { t: ent ? "Recebido" : "Pago", v: c.valor, total: true }],
+            "Valores com IVA, como no banco. Um recibo conta na data do recibo, mesmo que a fatura seja de outro mês; um movimento pago sem recibo conta na data do documento. O que ainda não foi pago ou recebido não soma.");
     };
 
     cont.innerHTML =
-        cartao("Saídas este mês",   vgEuros(saidas), variacao, contasMes("Saídas este mês", "saida", saidas)) +
-        cartao("Entradas este mês", vgEuros(entradas), "", contasMes("Entradas este mês", "entrada", entradas)) +
+        cartao("Pago este mês",     vgEuros(saidas), variacao + pendenteTxt(esteMes.saida.pendente, false), contasMes("Pago este mês", "saida")) +
+        cartao("Recebido este mês", vgEuros(entradas), pendenteTxt(esteMes.entrada.pendente, true), contasMes("Recebido este mês", "entrada")) +
         cartao("Obras activas",     obras ?? "–") +
         cartao("Funcionários",      funcs ?? "–");
 }
