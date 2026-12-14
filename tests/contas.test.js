@@ -284,6 +284,13 @@ test("custo de horas: um dia custa no máximo 8 h, como se paga", () => {
     assert.equal(custoHoras(temporario, 10), rhValorOrdenado(temporario, 1, {}, rhDiasPagos([{ data: "d", horas: 10 }])).valor);
 });
 
+test("custo por ligar a serviços: usa o teto de 8 h/dia do custoHoras", () => {
+    // 10 h registadas, 4 já ligadas: faltam 6 h de um dia que custa 50 €, não 6/8 × 50
+    const r = { horas: 10, funcionarios: temporario }, falta = 6;
+    assert.equal(custoHoras(r.funcionarios, r.horas) * falta / r.horas, 30);
+    assert.ok(!/falta \* vd \/ 8/.test(ler("admin.js")), "admin.js voltou à conta sem teto");
+});
+
 test("taxaIvaOrc: IVA 0 % num orçamento não vira 23 %", () => {
     const o = vm.createContext({});
     vm.runInContext(funcaoDe("admin.js", "taxaIvaOrc"), o);
