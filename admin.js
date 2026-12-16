@@ -9511,11 +9511,14 @@ function adicionarLinha(cid, tipo = 'material', dados = null) {
     actualizarTotaisOrc();
 }
 
+// Nº de pessoas de uma linha de mão de obra: vazio ou 0 conta como 1, como ao guardar e no PDF
+function orcNPessoas(v) { return parseInt(v, 10) || 1; }
+
 // Calcular subtotal linha Mão de Obra
 function calcLinhaMO(input) {
     const linha = input.closest('.orc-linha');
     if (!linha) return;
-    const n = parseFloat(linha.querySelector('[data-field="n_pessoas"]')?.value) || 0;
+    const n = orcNPessoas(linha.querySelector('[data-field="n_pessoas"]')?.value);
     const h = parseFloat(linha.querySelector('[data-field="quantidade"]')?.value) || 0;
     const v = parseFloat(linha.querySelector('[data-field="preco_unitario"]')?.value) || 0;
     const sub = linha.querySelector('[data-subtotal]');
@@ -9542,7 +9545,7 @@ function actualizarTotaisOrc() {
     document.querySelectorAll('.orc-linha').forEach(linha => {
         let total = 0;
         if (linha.dataset.tipo === 'mao_obra') {
-            const n = parseFloat(linha.querySelector('[data-field="n_pessoas"]')?.value) || 0;
+            const n = orcNPessoas(linha.querySelector('[data-field="n_pessoas"]')?.value);
             const h = parseFloat(linha.querySelector('[data-field="quantidade"]')?.value) || 0;
             const v = parseFloat(linha.querySelector('[data-field="preco_unitario"]')?.value) || 0;
             total = n * h * v;
@@ -9573,7 +9576,7 @@ function actualizarTotaisOrc() {
         let subCat = 0;
         cat.querySelectorAll('.orc-linha').forEach(linha => {
             if (linha.dataset.tipo === 'mao_obra') {
-                const n = parseFloat(linha.querySelector('[data-field="n_pessoas"]')?.value) || 0;
+                const n = orcNPessoas(linha.querySelector('[data-field="n_pessoas"]')?.value);
                 const h = parseFloat(linha.querySelector('[data-field="quantidade"]')?.value) || 0;
                 const v = parseFloat(linha.querySelector('[data-field="preco_unitario"]')?.value) || 0;
                 subCat += n * h * v;
@@ -9604,7 +9607,7 @@ async function guardarOrcamento(estado = 'rascunho') {
         const qtd = parseFloat(l.querySelector('[data-field="quantidade"]')?.value)||0;
         const pu  = parseFloat(l.querySelector('[data-field="preco_unitario"]')?.value)||0;
         const nPes = l.dataset.tipo==='mao_obra'
-            ? (parseFloat(l.querySelector('[data-field="n_pessoas"]')?.value)||1)
+            ? orcNPessoas(l.querySelector('[data-field="n_pessoas"]')?.value)
             : 1;
         const t = qtd*pu*nPes;
         if (l.dataset.tipo==='mao_obra') maoObra+=t;
@@ -9687,7 +9690,7 @@ async function guardarOrcamento(estado = 'rascunho') {
             const desc = l.querySelector('[data-field="descricao"]')?.value.trim();
             const qtd  = parseFloat(l.querySelector('[data-field="quantidade"]')?.value)||1;
             const pu   = parseFloat(l.querySelector('[data-field="preco_unitario"]')?.value)||0;
-            const nPes = parseInt(l.querySelector('[data-field="n_pessoas"]')?.value)||1;
+            const nPes = orcNPessoas(l.querySelector('[data-field="n_pessoas"]')?.value);
             if (!desc) continue;
             linhasPayload.push({
                 orcamento_id: orcId, categoria_id: catId,

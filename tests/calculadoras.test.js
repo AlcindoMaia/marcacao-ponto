@@ -87,3 +87,15 @@ test("margem prevista no fim: avisa prejuízo e não prevê cedo demais", () => 
     assert.ok(previsaoNoFim(10000, 0, 50).motivo);
     assert.equal(previsaoNoFim(10000, 9000, 100).custoFim, 9000);
 });
+
+test("orçamento: o nº de pessoas vazio ou 0 conta como 1, em todas as contas", () => {
+    const c = vm.createContext({});
+    vm.runInContext(funcaoDe("admin.js", "orcNPessoas") + "\n;globalThis.__n = orcNPessoas;", c);
+    assert.equal(c.__n(""), 1);
+    assert.equal(c.__n(undefined), 1);
+    assert.equal(c.__n("0"), 1);
+    assert.equal(c.__n("3"), 3);
+    assert.equal(c.__n("2.5"), 2);
+    // nenhuma conta de totais volta a tratar o vazio como 0
+    assert.doesNotMatch(ler("admin.js"), /n_pessoas"\]'\)\?\.value\) \|\| 0/);
+});
