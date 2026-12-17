@@ -54,7 +54,7 @@ const partesPlano = txt => String(txt || "").replace(/,/g, ".").split(/[\/;+ ]+/
 function planoAcumulado(txt) {
     const partes = partesPlano(txt);
     let acum = 0;
-    return partes.map(p => (acum = Math.min(100, acum + p)));
+    return partes.map(p => (acum = Math.min(100, Math.round((acum + p) * 100) / 100)));
 }
 
 const eurAnd = v => Number(v || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";

@@ -29,6 +29,12 @@ test("plano de pagamentos aceita vírgula decimal: 33,3/33,3/33,4", () => {
     assert.deepEqual([...r], [33.3, 66.6, 100]);
 });
 
+test("plano 14,3/14,3/14,3: o acumulado é 42,9 e não 42,900000000000006", () => {
+    const ctx = contexto();
+    const r = vm.runInContext('planoAcumulado("14,3/14,3/14,3")', ctx);
+    assert.deepEqual([...r], [14.3, 28.6, 42.9]);
+});
+
 test("novo auto às 00:30 de Lisboa tem a data de hoje, não a de ontem", () => {
     const ctx = contexto();
     vm.runInContext(`desenharAndamento = () => {};
