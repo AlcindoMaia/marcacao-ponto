@@ -6263,11 +6263,13 @@ async function abrirHistoricoStock(artigoId, descricao) {
         `<tr><td colspan="5" style="text-align:center;padding:16px;opacity:.6">A carregar...</td></tr>`;
     document.getElementById("modalHistorico").classList.remove("hidden");
 
-    const { data, error } = await SB
-        .from("movimentos_stock")
-        .select("tipo_movimento, quantidade, preco_unitario, data_movimento, observacoes")
-        .eq("artigo_id", artigoId)
-        .order("data_movimento", { ascending: false });
+    const [{ data, error }, { data: art }] = await Promise.all([
+        SB.from("movimentos_stock")
+            .select("tipo_movimento, quantidade, preco_unitario, data_movimento, observacoes")
+            .eq("artigo_id", artigoId)
+            .order("data_movimento", { ascending: false }),
+        SB.from("artigos").select("stock_inicial").eq("id", artigoId).single()
+    ]);
 
     const tbody = document.getElementById("histCorpo");
 
@@ -6277,21 +6279,22 @@ async function abrirHistoricoStock(artigoId, descricao) {
     }
 
     // Calcular stock acumulado (do mais antigo para o mais recente)
-    let acumulado = 0;
+    // Mesma regra da tabela de artigos: só entrada e ajuste_entrada somam; o saldo parte do stock inicial.
+    const deltaStock = m => (m.tipo_movimento === "entrada" || m.tipo_movimento === "ajuste_entrada" ? 1 : -1) * Number(m.quantidade);
+    let acumulado = Number(art?.stock_inicial) || 0;
     const comSaldo = [...data].reverse().map(m => {
-        const delta = m.tipo_movimento === "saida" ? -m.quantidade : Number(m.quantidade);
-        acumulado += delta;
+        acumulado += deltaStock(m);
         return { ...m, saldo: acumulado };
     });
     comSaldo.reverse();
 
-    const labels = { entrada: "Entrada", saida: "Saída", ajuste: "Ajuste", inicial: "Inicial" };
-    const cores  = { entrada: "#8fbfa0", saida: "#e09486", ajuste: "#b58863", inicial: "#85B7EB" };
+    const labels = { entrada: "Entrada", saida: "Saída", ajuste_entrada: "Ajuste +", ajuste_saida: "Ajuste −" };
+    const cores  = { entrada: "#8fbfa0", saida: "#e09486", ajuste_entrada: "#b58863", ajuste_saida: "#b58863" };
 
     tbody.innerHTML = comSaldo.map(m => {
         const cor   = cores[m.tipo_movimento] || "#888";
         const label = labels[m.tipo_movimento] || m.tipo_movimento;
-        const delta = m.tipo_movimento === "saida" ? -m.quantidade : +m.quantidade;
+        const delta = deltaStock(m);
         const sinal = delta >= 0 ? "+" : "";
         return `<tr>
             <td>${esc(m.data_movimento || "—")}</td>
