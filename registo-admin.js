@@ -651,6 +651,16 @@ async function acertarFaltasMeioDia(data, registos) {
 // =======================================================
 // COMPARAÇÃO COM REGISTOS DO COLABORADOR
 // =======================================================
+// A vista vw_registos_ponto já devolve as horas com a hora de almoço
+// descontada ("08:00" para 08h–17h): não se desconta outra vez.
+function horasDoPonto(horas) {
+    if (horas && typeof horas === "string" && horas.includes(":")) {
+        const [hh, mm] = horas.split(":").map(Number);
+        return hh + mm / 60;
+    }
+    return Number(horas) || 0;
+}
+
 async function mostrarComparacao() {
     mostrarEcrã("ecrãComparacao");
     const lista = document.getElementById("compLista");
@@ -662,7 +672,7 @@ async function mostrarComparacao() {
     const [adminRes, pontoRes] = await Promise.all([
         SB.from("registos_admin")
             .select("funcionario_id, obra_id, horas, funcionarios(nome), obras(nome)")
-            .eq("data", data),
+            .eq("data", data).neq("tipo", "falta"),
         SB.from("vw_registos_ponto")
             .select("funcionario, obra, horas, estado")
             .eq("dia", data)
@@ -700,16 +710,7 @@ async function mostrarComparacao() {
             detalhes = `Registo incompleto (sem saída) · Admin: ${horasAdmin}h`;
             nErros++;
         } else {
-            // Converter horas do colaborador para decimal
-            let horasColab = 0;
-            if (regColab.horas && typeof regColab.horas === "string" && regColab.horas.includes(":")) {
-                const [hh, mm] = regColab.horas.split(":").map(Number);
-                horasColab = hh + mm / 60;
-            } else {
-                horasColab = Number(regColab.horas) || 0;
-            }
-            // Desconto almoço
-            if (horasColab > 0) horasColab = Math.max(0, horasColab - 1);
+            const horasColab = horasDoPonto(regColab.horas);
 
             const diffH = Math.abs(horasAdmin - horasColab);
             const obrasDif = regColab.obra && nomeObra !== regColab.obra;
