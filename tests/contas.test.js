@@ -330,3 +330,21 @@ test("Visão geral: recebido do mês conta recibos pela data do recibo e não so
     assert.equal(r.saida.valor, 2390);
     assert.equal(r.saida.pendente, 613.79);
 });
+
+// Pagamentos parciais lidos em blocos: com centenas de ids (Fluxo de todos os
+// anos) o pedido ia num só URL, o servidor recusava e os recibos desapareciam
+// em silêncio — faturas meio pagas apareciam como por pagar por inteiro.
+test("lerPagamentosParciais: muitos ids vão em pedidos pequenos e nenhum recibo se perde", async () => {
+    const pedidos = [];
+    const SB = { from: () => ({ select: () => ({ in: (_c, ids) => ({ order: async () => {
+        pedidos.push(ids.length);
+        if (ids.length > 150) return { data: null, error: { message: "URI too long" } };
+        return { data: ids.map(id => ({ movimento_id: id, data: "2026-12-01", valor: 10, recibo: "R" })), error: null };
+    } }) }) }) };
+    const ctx = vm.createContext({ SB, console });
+    vm.runInContext("async " + funcaoDe("admin.js", "lerPagamentosParciais") + "\n;globalThis.__l = lerPagamentosParciais;", ctx);
+    const ids = Array.from({ length: 450 }, (_, i) => "id" + i);
+    const r = await ctx.__l(ids);
+    assert.equal(Object.keys(r).length, 450);
+    assert.ok(pedidos.every(n => n <= 150));
+});

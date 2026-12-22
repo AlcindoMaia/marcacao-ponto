@@ -308,10 +308,13 @@ function taxaIvaMov(m) {
 async function lerPagamentosParciais(ids) {
     const r = {};
     if (!ids?.length) return r;
-    const { data, error } = await SB.from("pagamentos_fatura")
-        .select("movimento_id, data, valor, recibo").in("movimento_id", ids).order("data");
-    if (error) { console.warn("pagamentos_fatura:", error.message); return r; }
-    (data || []).forEach(p => (r[p.movimento_id] ||= []).push(p));
+    // Em blocos de 100 ids: uuids a mais num só pedido passam o limite do URL
+    for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await SB.from("pagamentos_fatura")
+            .select("movimento_id, data, valor, recibo").in("movimento_id", ids.slice(i, i + 100)).order("data");
+        if (error) { console.warn("pagamentos_fatura:", error.message); continue; }
+        (data || []).forEach(p => (r[p.movimento_id] ||= []).push(p));
+    }
     return r;
 }
 // Com IVA: quanto deste movimento já foi pago ou recebido
