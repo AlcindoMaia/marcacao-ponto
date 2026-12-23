@@ -348,3 +348,15 @@ test("lerPagamentosParciais: muitos ids vão em pedidos pequenos e nenhum recibo
     assert.equal(Object.keys(r).length, 450);
     assert.ok(pedidos.every(n => n <= 150));
 });
+
+test("orcTotais: linhas e IVA arredondados ao cêntimo; c/ IVA = s/ IVA + IVA", () => {
+    const o = vm.createContext({});
+    vm.runInContext(funcaoDe("admin.js", "orcTotais"), o);
+    // 1,33 × 0,35 = 0,4655: antes guardava-se s/IVA 0,47 + IVA 0,11 e c/IVA 0,57
+    const t = o.orcTotais([{ tipo: "material", qtd: 1.33, preco: 0.35, n: 1 }], 23);
+    assert.equal(t.semIva, 0.47); assert.equal(t.iva, 0.11); assert.equal(t.comIva, 0.58);
+    // mão de obra multiplica pelas pessoas; vazio dá zeros
+    assert.equal(o.orcTotais([{ tipo: "mao_obra", qtd: 8, preco: 12.5, n: 3 }], 0).comIva, 300);
+    assert.equal(o.orcTotais([], 23).comIva, 0);
+    assert.ok(!/\)\|\|1;\s*\n\s*const pu/.test(ler("admin.js")), "a quantidade guardada voltou a ser 1 quando vazia");
+});
