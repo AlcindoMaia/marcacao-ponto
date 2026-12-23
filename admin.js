@@ -9544,30 +9544,28 @@ function calcLinhaMatOuOutro(input) {
 }
 
 // ── Totais ──────────────────────────────────────────────────
+// Cada linha arredonda-se ao cêntimo (é o que se imprime e se guarda) e o IVA
+// também: o total c/ IVA é sempre sem IVA + IVA, como nos documentos.
+function orcTotais(linhas, taxa) {
+    const r2 = x => Math.round(x * 100) / 100;
+    const t = { mao_obra: 0, material: 0, outro: 0 };
+    for (const l of linhas) t[l.tipo in t ? l.tipo : 'outro'] += r2(l.qtd * l.preco * (l.tipo === 'mao_obra' ? l.n : 1));
+    const maoObra = r2(t.mao_obra), materiais = r2(t.material), outros = r2(t.outro);
+    const semIva = r2(maoObra + materiais + outros), iva = r2(semIva * taxa / 100);
+    return { maoObra, materiais, outros, semIva, iva, comIva: r2(semIva + iva) };
+}
+function orcLerLinhas(raiz = document) {
+    return [...raiz.querySelectorAll('.orc-linha')].map(l => ({
+        tipo: l.dataset.tipo,
+        qtd: parseFloat(l.querySelector('[data-field="quantidade"]')?.value) || 0,
+        preco: parseFloat(l.querySelector('[data-field="preco_unitario"]')?.value) || 0,
+        n: orcNPessoas(l.querySelector('[data-field="n_pessoas"]')?.value),
+    }));
+}
 function actualizarTotaisOrc() {
     recalcularLinhaImprevistos();   // calculadoras.js: a linha de imprevistos segue o resto
-    let maoObra = 0, materiais = 0, outros = 0;
-
-    document.querySelectorAll('.orc-linha').forEach(linha => {
-        let total = 0;
-        if (linha.dataset.tipo === 'mao_obra') {
-            const n = orcNPessoas(linha.querySelector('[data-field="n_pessoas"]')?.value);
-            const h = parseFloat(linha.querySelector('[data-field="quantidade"]')?.value) || 0;
-            const v = parseFloat(linha.querySelector('[data-field="preco_unitario"]')?.value) || 0;
-            total = n * h * v;
-        } else {
-            const qtd   = parseFloat(linha.querySelector('[data-field="quantidade"]')?.value) || 0;
-            const preco = parseFloat(linha.querySelector('[data-field="preco_unitario"]')?.value) || 0;
-            total = qtd * preco;
-        }
-        if (linha.dataset.tipo === 'mao_obra')  maoObra   += total;
-        else if (linha.dataset.tipo === 'material') materiais += total;
-        else outros += total;
-    });
-
-    const semIva  = maoObra + materiais + outros;
-    const iva     = semIva * (taxaIvaOrc(document.getElementById('orcIva')?.value) / 100);
-    const comIva  = semIva + iva;
+    const { maoObra, materiais, outros, semIva, iva, comIva } =
+        orcTotais(orcLerLinhas(), taxaIvaOrc(document.getElementById('orcIva')?.value));
 
     const fmt = v => v.toFixed(2) + ' €';
     document.getElementById('totalMaoObra').textContent   = fmt(maoObra);
@@ -9608,22 +9606,8 @@ async function guardarOrcamento(estado = 'rascunho') {
     msg.textContent = 'A guardar...'; msg.style.color = '';
 
     // Calcular totais
-    let maoObra = 0, materiais = 0, outros = 0;
-    document.querySelectorAll('.orc-linha').forEach(l => {
-        const qtd = parseFloat(l.querySelector('[data-field="quantidade"]')?.value)||0;
-        const pu  = parseFloat(l.querySelector('[data-field="preco_unitario"]')?.value)||0;
-        const nPes = l.dataset.tipo==='mao_obra'
-            ? orcNPessoas(l.querySelector('[data-field="n_pessoas"]')?.value)
-            : 1;
-        const t = qtd*pu*nPes;
-        if (l.dataset.tipo==='mao_obra') maoObra+=t;
-        else if (l.dataset.tipo==='material') materiais+=t;
-        else outros+=t;
-    });
-    const semIva = maoObra+materiais+outros;
-    const ivaP   = taxaIvaOrc(document.getElementById('orcIva').value);
-    const totalI = semIva*(ivaP/100);
-    const comIva = semIva+totalI;
+    const ivaP = taxaIvaOrc(document.getElementById('orcIva').value);
+    const { maoObra, materiais, outros, semIva, iva: totalI, comIva } = orcTotais(orcLerLinhas(), ivaP);
 
     // Editar um orçamento já decidido (aceite, não aceite, cancelado) não lhe
     // muda o estado: antes, "Guardar" punha um aceite em rascunho e os
@@ -9694,7 +9678,7 @@ async function guardarOrcamento(estado = 'rascunho') {
         for (let j = 0; j < linhas.length; j++) {
             const l = linhas[j];
             const desc = l.querySelector('[data-field="descricao"]')?.value.trim();
-            const qtd  = parseFloat(l.querySelector('[data-field="quantidade"]')?.value)||1;
+            const qtd  = parseFloat(l.querySelector('[data-field="quantidade"]')?.value)||0;   // como nos totais: vazio não vira 1
             const pu   = parseFloat(l.querySelector('[data-field="preco_unitario"]')?.value)||0;
             const nPes = orcNPessoas(l.querySelector('[data-field="n_pessoas"]')?.value);
             if (!desc) continue;
