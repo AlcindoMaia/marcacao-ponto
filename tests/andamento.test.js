@@ -66,3 +66,22 @@ test("foto tirada às 00:30 de Lisboa conta no dia de Lisboa, não no dia UTC an
         fotos: [{ id: "f1", created_at: "2026-07-10T23:30:00.123+00:00" }] };`, ctx);
     assert.equal(vm.runInContext("diasDoDiario()[0].data", ctx), "2026-07-11");
 });
+
+test("auto com IVA fora de 0–23% não se grava (230 ou -23 davam totais absurdos)", () => {
+    for (const iva of ["230", "-23"]) {
+        const ctx = contexto();
+        vm.runInContext(`
+            const el = id => ({ value: ({ autoIva: "${iva}", autoData: "2026-07-10", autoEstado: "rascunho", autoNotas: "" })[id] });
+            document = { getElementById: el, querySelectorAll: () => [] };
+            window = {}; msgs = []; chamadas = 0;
+            msgAndamento = t => msgs.push(t);
+            recalcularAuto = () => {};
+            SB = { rpc: async () => { chamadas++; return {}; } };
+            _painelObraActual = { id: "o1" };
+            _andamento = { autos: [], servicos: [{ id: "s1", valor_orcamento: 100 }] };
+            _autoEmEdicao = { id: null, numero: 1, pct: { s1: 50 } };`, ctx);
+        vm.runInContext("gravarAuto()", ctx);
+        assert.equal(vm.runInContext("chamadas", ctx), 0);
+        assert.match(vm.runInContext("msgs[0]", ctx), /IVA/);
+    }
+});
