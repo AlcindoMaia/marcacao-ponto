@@ -618,9 +618,12 @@ async function gravarAuto() {
             valor: valorAutoServico(s.valor_orcamento, a.pct[s.id], ant[s.id] || 0) }));
     if (!linhas.some(l => l.valor !== 0)) return msgAndamento("Este auto não acrescenta nada aos anteriores.", "err");
 
+    const taxa = Number(document.getElementById("autoIva").value) || 0;
+    if (taxa < 0 || taxa > 23) return msgAndamento("O IVA tem de estar entre 0 e 23%.", "err");
+
     const dados = {
         data: document.getElementById("autoData").value || hojeISO(),
-        taxa_iva: Number(document.getElementById("autoIva").value) || 0,
+        taxa_iva: taxa,
         estado: document.getElementById("autoEstado").value,
         notas: document.getElementById("autoNotas").value.trim() || null,
     };
