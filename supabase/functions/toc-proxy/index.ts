@@ -84,7 +84,7 @@ async function exigirAdmin(req: Request): Promise<Response | null> {
     const { data: adm } = await admin
         .from("admins")
         .select("email")
-        .ilike("email", user.email)
+        .ilike("email", user.email.replace(/[\\%_]/g, "\\$&"))
         .maybeSingle();
     if (!adm) return json({ erro: "Sem permissão." }, 403);
 
