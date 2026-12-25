@@ -319,7 +319,7 @@ Deno.serve(async (req) => {
     // ilike e não eq: a comparação por igualdade era sensível a maiúsculas e
     // trancava fora um administrador cujo email viesse com outra capitalização.
     const { data: ehAdmin } = await admin
-        .from("admins").select("email").ilike("email", user.email).maybeSingle();
+        .from("admins").select("email").ilike("email", user.email.replace(/[\\%_]/g, "\\$&")).maybeSingle();
     if (!ehAdmin) return resposta({ erro: "Sem permissão" }, 403);
 
     // ---- Teto diário ----
