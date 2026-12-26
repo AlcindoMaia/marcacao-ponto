@@ -173,7 +173,7 @@ async function scanFrame() {
 // =======================================================
 async function processarCodigo(codigo) {
   if (!codigo?.trim()) return;
-  codigo = codigo.trim().toUpperCase();
+  codigo = codigo.trim();
   qrPausado = true;
   document.getElementById("qrStatus").textContent = `A verificar ${codigo}…`;
 
@@ -581,12 +581,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Input manual
   document.getElementById("btnManual").addEventListener("click", () => {
-    const codigo = document.getElementById("codigoManual").value.trim();
+    const codigo = document.getElementById("codigoManual").value.trim().toUpperCase();
     if (codigo) processarCodigo(codigo);
   });
   document.getElementById("codigoManual").addEventListener("keydown", e => {
     if (e.key === "Enter") {
-      const codigo = document.getElementById("codigoManual").value.trim();
+      const codigo = document.getElementById("codigoManual").value.trim().toUpperCase();
       if (codigo) processarCodigo(codigo);
     }
   });
