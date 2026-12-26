@@ -52,3 +52,10 @@ test("histórico de stock: ajuste_saida subtrai e o saldo parte do stock inicial
     assert.match(els.histCorpo.innerHTML, /-5<\/td>\s*<td[^>]*>105</);
     assert.match(els.histCorpo.innerHTML, /Ajuste −/);
 });
+
+test("carga: o código lido do QR segue exacto para o servidor (só o escrito à mão vai a maiúsculas)", () => {
+    const src = ler("carga.js");
+    const corpo = src.slice(src.indexOf("async function processarCodigo"), src.indexOf("abrirModalArtigo(artigo);"));
+    assert.ok(!corpo.includes("toUpperCase"));
+    assert.equal(src.split('.value.trim().toUpperCase()').length - 1, 2);
+});
