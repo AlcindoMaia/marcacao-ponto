@@ -661,6 +661,13 @@ function horasDoPonto(horas) {
     return Number(horas) || 0;
 }
 
+// O ponto vem uma linha por pessoa e obra: quem esteve em duas obras no dia
+// tem duas. Compara-se com a da mesma obra; só sem ela, com a primeira.
+function pontoDaPessoa(ponto, nome, obra) {
+    const seus = ponto.filter(p => p.funcionario === nome);
+    return seus.find(p => p.obra === obra) || seus[0];
+}
+
 async function mostrarComparacao() {
     mostrarEcrã("ecrãComparacao");
     const lista = document.getElementById("compLista");
@@ -696,7 +703,7 @@ async function mostrarComparacao() {
         const horasAdmin = Number(ra.horas);
 
         // Procurar registo do colaborador para o mesmo funcionário e data
-        const regColab = ponto.find(p => p.funcionario === nomeFunc);
+        const regColab = pontoDaPessoa(ponto, nomeFunc, nomeObra);
 
         let divergencia = "ok";
         let detalhes = "";

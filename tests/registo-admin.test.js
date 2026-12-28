@@ -18,3 +18,13 @@ test("horas do ponto: a vista já desconta o almoço, não se desconta outra vez
 test("a comparação ignora as faltas do admin (não têm ponto)", () => {
     assert.ok(/\.eq\("data", data\)\.neq\("tipo", "falta"\)/.test(src));
 });
+
+test("duas obras no mesmo dia: cada linha do admin compara com o ponto da sua obra", () => {
+    const ponto = [
+        { funcionario: "Rui", obra: "A", horas: "04:00" },
+        { funcionario: "Rui", obra: "B", horas: "04:00" },
+    ];
+    assert.equal(ctx.pontoDaPessoa(ponto, "Rui", "B").obra, "B");   // antes: sempre a A
+    assert.equal(ctx.pontoDaPessoa(ponto, "Rui", "C").obra, "A");   // sem a obra, a primeira
+    assert.equal(ctx.pontoDaPessoa(ponto, "Ana", "A"), undefined);
+});
