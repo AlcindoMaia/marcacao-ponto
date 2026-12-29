@@ -317,6 +317,12 @@ async function lerPagamentosParciais(ids) {
     }
     return r;
 }
+// Base (sem IVA) a gravar: se o campo está vazio (fatura sem IVA, ou lida sem
+// o IVA), vale o total. Gravar 0 dava custo e recebido a zero em todas as contas.
+function baseDoMovimento(texto, total) {
+    const b = String(texto ?? "").trim();
+    return b !== "" && Number.isFinite(Number(b)) ? Number(b) : total;
+}
 // Com IVA: quanto deste movimento já foi pago ou recebido
 function valorPagoMov(m, parciais) {
     const total = Number(m.valor_total || 0);
@@ -8653,7 +8659,7 @@ async function guardarMovimento() {
         fornecedor_id,
         categoria_id:     document.getElementById("movCategoria")?.value || null,
         obra_id:          document.getElementById("movObra")?.value || null,
-        valor_base:       Number(document.getElementById("movBase")?.value) || 0,
+        valor_base:       baseDoMovimento(document.getElementById("movBase")?.value, valor_total),
         valor_total,
         estado_pagamento: document.getElementById("movEstado")?.value,
         observacoes:      document.getElementById("movObs")?.value?.trim() || null
