@@ -360,3 +360,12 @@ test("orcTotais: linhas e IVA arredondados ao cêntimo; c/ IVA = s/ IVA + IVA", 
     assert.equal(o.orcTotais([], 23).comIva, 0);
     assert.ok(!/\)\|\|1;\s*\n\s*const pu/.test(ler("admin.js")), "a quantidade guardada voltou a ser 1 quando vazia");
 });
+
+test("Movimento gravado sem base (fatura sem IVA): a base vale o total, não zero", () => {
+    const f = vm.createContext({});
+    vm.runInContext(funcaoDe("admin.js", "baseDoMovimento") + "\n;globalThis.__b = baseDoMovimento;", f);
+    assert.equal(f.__b("", 123.45), 123.45);
+    assert.equal(f.__b(undefined, 50), 50);
+    assert.equal(f.__b("100.00", 123), 100);
+    assert.equal(f.__b("0", 123), 0);
+});
