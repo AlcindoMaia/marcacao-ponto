@@ -369,3 +369,20 @@ test("Movimento gravado sem base (fatura sem IVA): a base vale o total, não zer
     assert.equal(f.__b("100.00", 123), 100);
     assert.equal(f.__b("0", 123), 0);
 });
+
+test("orçamento: o PDF usa as contas do editor (linha a linha ao cêntimo), não somas por arredondar", () => {
+    const o = vm.createContext({});
+    vm.runInContext(funcaoDe("admin.js", "orcTotais"), o);
+    // duas linhas de 1 × 0,075 €: o editor guarda 0,08 + 0,08 = 0,16 (antes o PDF somava 0,15)
+    const t = o.orcTotais([{ tipo: "material", qtd: 1, preco: 0.075, n: 1 }, { tipo: "material", qtd: 1, preco: 0.075, n: 1 }], 23);
+    assert.equal(t.semIva, 0.16);
+    const pdf = ler("admin.js").slice(ler("admin.js").indexOf("async function exportarPDFOrcamento"));
+    assert.ok(/orcTotais\(cats\.flatMap/.test(pdf), "o PDF voltou a somar sem orcTotais");
+    assert.ok(!/pdfSemIva\s*=\s*pdfMaoObra/.test(pdf));
+});
+
+test("guardar orçamento: erro ao gravar categorias/linhas não diz «guardado»", () => {
+    const f = ler("admin.js"), g = f.slice(f.indexOf("async function guardarOrcamento"), f.indexOf("async function duplicarOrcamento"));
+    assert.ok(/delErr/.test(g) && /linErr/.test(g) && /linhasFalharam/.test(g));
+    assert.ok(!/^\s*await SB\.from\('orcamento_linhas'\)\.insert/m.test(g), "insert das linhas sem verificar o erro");
+});

@@ -9664,8 +9664,10 @@ async function guardarOrcamento(estado = 'rascunho') {
     // Guardar categorias e linhas
     // Apagar categorias existentes e reinserir
     if (_orcEditId) {
-        await SB.from('orcamento_categorias').delete().eq('orcamento_id', orcId);
+        const { error: delErr } = await SB.from('orcamento_categorias').delete().eq('orcamento_id', orcId);
+        if (delErr) { msg.textContent = (console.error(delErr), "Não foi possível concluir: as linhas ficaram como estavam."); msg.style.color='var(--color-err)'; return; }
     }
+    let linhasFalharam = false;   // categoria ou linhas que a base recusou: não dizer «guardado»
 
     const cats = document.querySelectorAll('.orc-categoria');
     for (let i = 0; i < cats.length; i++) {
@@ -9676,7 +9678,7 @@ async function guardarOrcamento(estado = 'rascunho') {
         const { data: catData, error: catErr } = await SB.from('orcamento_categorias')
             .insert({ orcamento_id: orcId, nome: nomeCat, ordem: i })
             .select('id').single();
-        if (catErr) continue;
+        if (catErr) { console.error(catErr); linhasFalharam = true; continue; }
         const catId = catData.id;
 
         const linhas = cat.querySelectorAll('.orc-linha');
@@ -9696,10 +9698,14 @@ async function guardarOrcamento(estado = 'rascunho') {
                 quantidade: qtd, preco_unitario: pu, ordem: j
             });
         }
-        if (linhasPayload.length) await SB.from('orcamento_linhas').insert(linhasPayload);
+        if (linhasPayload.length) {
+            const { error: linErr } = await SB.from('orcamento_linhas').insert(linhasPayload);
+            if (linErr) { console.error(linErr); linhasFalharam = true; }
+        }
     }
 
-    msg.textContent = '✓ Orçamento guardado'; msg.style.color='var(--color-ok)';
+    if (linhasFalharam) { msg.textContent = 'Atenção: algumas linhas não ficaram guardadas. Guarda outra vez antes de sair.'; msg.style.color='var(--color-err)'; }
+    else { msg.textContent = '✓ Orçamento guardado'; msg.style.color='var(--color-ok)'; }
     await carregarOrcamentos();
     // Não fechar — o utilizador permanece no orçamento para continuar a editar
     // Actualizar número se foi criado agora
@@ -9773,8 +9779,6 @@ async function exportarPDFOrcamento(id) {
     const fmt  = v => Number(v||0).toFixed(2);
     const ivaP = taxaIvaOrc(o.taxa_iva);
 
-    // Recalcular subtotais a partir das linhas (inclui nº de pessoas na M.O.)
-    let pdfMaoObra = 0, pdfMateriais = 0, pdfOutros = 0;
 
     // Gerar HTML do PDF
     let tabelaHTML = '';
@@ -9787,9 +9791,6 @@ async function exportarPDFOrcamento(id) {
         cat.linhas.forEach(l => {
             const nPes  = l.tipo==='mao_obra' ? (Number(l.n_pessoas)||1) : 1;
             const total = Number(l.quantidade) * Number(l.preco_unitario) * nPes;
-            if (l.tipo==='mao_obra') pdfMaoObra += total;
-            else if (l.tipo==='material') pdfMateriais += total;
-            else pdfOutros += total;
             const tipoLabel = { mao_obra:'M.O.', material:'Mat.', outro:'Outro' }[l.tipo] || '';
             const descExtra = (l.tipo==='mao_obra' && nPes>1) ? ` <span style="opacity:.55">(${nPes} pessoas × ${Number(l.quantidade).toFixed(1)}h)</span>` : '';
             tabelaHTML += `
@@ -9804,9 +9805,9 @@ async function exportarPDFOrcamento(id) {
         });
     });
 
-    const pdfSemIva = pdfMaoObra + pdfMateriais + pdfOutros;
-    const pdfIva    = pdfSemIva * (ivaP/100);
-    const pdfComIva = pdfSemIva + pdfIva;
+    // Totais pela mesma conta do editor (linha a linha ao cêntimo): o PDF não pode diferir do guardado
+    const { maoObra: pdfMaoObra, materiais: pdfMateriais, outros: pdfOutros, semIva: pdfSemIva, iva: pdfIva, comIva: pdfComIva } =
+        orcTotais(cats.flatMap(c => c.linhas.map(l => ({ tipo: l.tipo, qtd: Number(l.quantidade), preco: Number(l.preco_unitario), n: orcNPessoas(l.n_pessoas) }))), ivaP);
 
     const htmlContent = `<!DOCTYPE html>
 <html lang="pt">
